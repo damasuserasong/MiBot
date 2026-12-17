@@ -1,5 +1,20 @@
 # Change Log: AI Trading Model
 
+## 2026-12-17: ATIC Desktop GUI (Phase 4), Central AI Dataset Preparation (Phase 6), and README overhaul
+
+**Done**
+- Implemented ATIC Phase 4 read-only Desktop GUI (`src/mibot/atic/gui.py`, `ATICGuiController`, `ATICDesktopApp`, root `run_atic_gui.py`, `mibot-atic-gui`) with 5 operational tabs (`Overview & Accounts`, `Collection & Positions`, `Journal & Backtest Import`, `Privacy, Consent & Sync`, `Diagnostics & Logs`) and extended `ATICDatabase` with `fetch_accounts()`, `fetch_recent_logs()`, and `fetch_sync_queue_summary()`.
+- Implemented ATIC Phase 6 Central AI Dataset Preparation (`src/mibot/atic_server/dataset_prep.py`, `PreparedDatasetSummary`, `prepare_atic_training_dataset()`) and wired `--prepare-dataset` / `--prepare-output` / `--ohlcv-dir` / `--timeframe` / `--include-backtests` into `run_atic_server.py`:
+  - Reconstructs canonical 24-column MiBot journals from snapshot `trade_event` partial closes and `journal` rows while isolating simulated backtests by default.
+  - Enriches closed-bar market context via `enrich_journal_with_market_context()`, computes `trader_sample_weight`, assigns leak-free `trader_group_fold` splits, and writes `prepared_trades.parquet`, `mistake_profile.json`, and SHA-256 `prep_manifest.json`.
+- Fixed missing-symbol edge case in `enrich_journal_with_market_context()` (`src/mibot/journal/analytics.py`) so all requested market feature columns receive `pd.NA` cleanly.
+- Updated `pyproject.toml` (`atic` optional extra + `mibot-atic-gui` script) and `requirements.txt`.
+- Rewrote `README.md` to clearly define **MiBot** vs. **ATIC**, their functions, uses, current project stage, safety/privacy boundaries, and full workflow/CLI documentation; updated `docs/ARCHITECTURE.md`.
+- Added unit/integration tests in `tests/test_atic_dataset_and_gui.py`.
+
+**Next**
+- Populate real human trader journals (`data/journal/`) and economic calendars (`data/events/`), run ATIC collection against active demo/live history, and accumulate forward paper-trading cycles (`run_live_paper.py`) ahead of ATIC Phase 7 soak testing and packaging.
+
 ## 2026-12-17: Read-only ATIC local collector, deal-to-position reconciler, and FastAPI ingestion platform
 
 **Done**

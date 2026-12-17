@@ -20,6 +20,12 @@ MiBot/
 ├── build_dashboard.py           # Root CLI wrapper for self-contained HTML/JSON oversight reports
 ├── benchmark_pairs.py           # Root CLI wrapper for multi-pair strictly-OOS benchmarks
 ├── benchmark_meta.py            # Root CLI wrapper for OOS meta-labeling trade-quality benchmarks
+├── benchmark_strategies.py      # Root CLI wrapper for 5-strategy holdout & 2x cost-stress benchmarks
+├── run_portfolio_backtest.py    # Root CLI wrapper for shared-equity portfolio & CSCV PBO audit
+├── run_live_paper.py            # Root CLI wrapper for live MT5 closed-bar paper polling
+├── run_atic.py                  # Root CLI wrapper for read-only ATIC local collector
+├── run_atic_gui.py              # Root CLI wrapper for read-only ATIC Tkinter desktop GUI
+├── run_atic_server.py           # Root CLI wrapper for ATIC FastAPI server & dataset preparation
 ├── trade_journal_template.csv   # Canonical 24-column CSV header for trader logs
 ├── economic_calendar_template.csv # Canonical CSV header for macroeconomic news events
 ├── pyproject.toml               # Package metadata, optional extras, pytest config
@@ -90,6 +96,21 @@ MiBot/
 │       ├── html_renderer.py     # Zero-dependency HTML5 + inline SVG report renderer
 │       ├── app.py               # Optional interactive Streamlit oversight UI
 │       └── cli.py               # Static HTML/JSON report CLI
+│   ├── atic/
+│   │   ├── schemas.py           # Strict PII allowlists, ConsentScope & ATIC models
+│   │   ├── database.py          # 11-table WAL-mode SQLite store & sync queue
+│   │   ├── privacy.py           # Device-salted anonymous IDs & ConsentManager
+│   │   ├── reconciler.py        # Partial-close deal-to-position & 24-col journal bridge
+│   │   ├── mt5_collector.py     # Strictly read-only MT5 deal & order collector
+│   │   ├── importers.py         # PII-stripping journal and backtest CSV importers
+│   │   ├── sync.py              # Offline-resilient batch uploader
+│   │   ├── gui.py               # Read-only ATICGuiController & Tkinter Desktop UI
+│   │   └── cli.py               # Local ATIC collector CLI
+│   └── atic_server/
+│       ├── store.py             # Central SQLite store with hashed API keys & consent
+│       ├── service.py           # Auth, server-side consent enforcement & Parquet export
+│       ├── dataset_prep.py      # AI dataset reconstruction, market enrichment & trader folds
+│       └── app.py               # FastAPI ingestion API & dataset preparation CLI
 └── tests/                       # Unit and CLI tests (unittest & pytest compatible)
 ```
 
@@ -204,12 +225,12 @@ Automated rule checks in `detect_rule_mistakes()` flag:
 - `build_dashboard_payload()` aggregates `PaperAccountState` JSON, JSONL `DecisionAuditRecord` logs, trader/paper journals, currency exposure, drift status, and live-readiness results into a shared JSON-safe `DashboardPayload`.
 - `render_dashboard_html()` generates a zero-dependency, self-contained HTML5 oversight report (with inline SVG equity curve, regime bars, currency exposure gauges, mistake-cost table, and HTML-escaped decision audit trail). An optional Streamlit UI is available in `src/mibot/dashboard/app.py`.
 
+### 7.6 Read-Only AI Trader Intelligence Collector (ATIC) & Central Ingestion (`src/mibot/atic/`, `src/mibot/atic_server/`)
+- `src/mibot/atic/` provides a strictly read-only local collector (`ATICMT5Collector` for live/historical MT5 deals, `import_journal_csv()`, `import_backtest_csv()` with strict PII allowlisting), durable 11-table SQLite storage (`ATICDatabase`), device-salted anonymous IDs and granular opt-in consent (`ConsentManager`, `shared_training` disabled by default), deal-to-position partial-close reconciliation (`reconcile_deals_to_positions()`), canonical 24-column journal export (`export_positions_to_journal_df()`), offline-queued sync (`SyncClient`, `run_atic.py` / `mibot-atic`), and a 5-tab read-only Tkinter Desktop GUI (`ATICGuiController`, `ATICDesktopApp`, `run_atic_gui.py` / `mibot-atic-gui`).
+- `src/mibot/atic_server/` provides the FastAPI central ingestion platform (`create_atic_app()`, `run_atic_server.py` / `mibot-atic-server`) with SHA-256 hashed per-installation API keys (`X-API-Key` constant-time checks), authoritative server-side consent enforcement (`403` when `shared_training` is not granted), 500-record/2 MB batch guardrails, `(trader_id, record_id)` deduplication, privacy export/deletion endpoints, versioned Parquet dataset snapshots (`export_versioned_parquet()`), and the central AI dataset preparation pipeline (`prepare_atic_training_dataset()` / `--prepare-dataset`) which reconstructs validated journal records, isolates backtests, attaches leak-free closed-bar market context (`mkt_*`), computes `trader_sample_weight`, assigns deterministic `trader_group_fold` splits, and derives `mistake_profile.json` + SHA-256 manifests.
+
 ## 8. Resolution of Initial `CHANGELOG.md` Gaps
 
 - **Missing files recreated:** `collect_data.py`, `trade_journal_template.csv`, and Git repository configuration are restored under a clean `src/mibot/` package.
 - **Parquet vs. CSV mismatch resolved:** Storage uses `auto` mode—writing Parquet when `pyarrow`/`fastparquet` is present and falling back to CSV cleanly otherwise.
 - `MT5Collector` accepts an injectable `mt5_client` and lazy-loads `MetaTrader5`, allowing full offline verification of normalization, quality auditing, storage, journal rules, and CLI behavior.
-
-### 7.6 Read-Only AI Trader Intelligence Collector (ATIC) & Central Ingestion (`src/mibot/atic/`, `src/mibot/atic_server/`)
-- `src/mibot/atic/` provides a strictly read-only local collector (`ATICMT5Collector` for live/historical MT5 deals, `import_journal_csv()`, `import_backtest_csv()` with strict PII allowlisting), durable 11-table SQLite storage (`ATICDatabase`), device-salted anonymous IDs and granular opt-in consent (`ConsentManager`, `shared_training` disabled by default), deal-to-position partial-close reconciliation (`reconcile_deals_to_positions()`), canonical 24-column journal export (`export_positions_to_journal_df()`), and offline-queued sync (`SyncClient`, `run_atic.py` / `mibot-atic`).
-- `src/mibot/atic_server/` provides the FastAPI central ingestion platform (`create_atic_app()`, `run_atic_server.py` / `mibot-atic-server`) with SHA-256 hashed per-installation API keys (`X-API-Key` constant-time checks), authoritative server-side consent enforcement (`403` when `shared_training` is not granted), 500-record/2 MB batch guardrails, `(trader_id, record_id)` deduplication, privacy export/deletion endpoints, and versioned Parquet dataset snapshots (`export_versioned_parquet()`).

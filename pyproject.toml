@@ -23,12 +23,18 @@ ml = [
 ]
 backtest = ["backtesting>=0.3.3"]
 dashboard = ["streamlit>=1.38"]
+atic = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "requests>=2.32",
+    "pydantic>=2.0",
+]
 dev = [
     "pytest>=8.0",
     "ruff>=0.6",
 ]
 all = [
-    "mibot[parquet,mt5,ml,backtest,dashboard,dev]",
+    "mibot[parquet,mt5,ml,backtest,dashboard,atic,dev]",
 ]
 
 [project.scripts]
@@ -44,6 +50,7 @@ mibot-strategies = "mibot.backtest.strategy_benchmark:main"
 mibot-portfolio = "mibot.backtest.portfolio_cli:main"
 mibot-live-paper = "mibot.paper.live_mt5:main"
 mibot-atic = "mibot.atic.cli:main"
+mibot-atic-gui = "mibot.atic.gui:main"
 mibot-atic-server = "mibot.atic_server.app:run_server"
 
 [tool.setuptools.packages.find]

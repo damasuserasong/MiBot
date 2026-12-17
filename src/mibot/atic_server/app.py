@@ -10,6 +10,7 @@ from typing import Any, Sequence
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
+from mibot.atic_server.dataset_prep import prepare_atic_training_dataset
 from mibot.atic_server.service import (
     AuthenticatedAgent,
     BatchValidationError,
@@ -209,6 +210,35 @@ def run_server(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="Optional directory to export consented records as a versioned Parquet snapshot and exit.",
     )
+    parser.add_argument(
+        "--prepare-dataset",
+        type=Path,
+        default=None,
+        help="Optional snapshot directory to prepare enriched, trader-grouped AI training datasets and exit.",
+    )
+    parser.add_argument(
+        "--prepare-output",
+        type=Path,
+        default=Path("data/processed/atic_prepared"),
+        help="Destination directory for --prepare-dataset artifacts.",
+    )
+    parser.add_argument(
+        "--ohlcv-dir",
+        type=Path,
+        default=None,
+        help="Optional OHLCV directory for causal closed-bar market enrichment during --prepare-dataset.",
+    )
+    parser.add_argument(
+        "--timeframe",
+        type=str,
+        default="H1",
+        help="OHLCV timeframe used for closed-bar enrichment (default: H1).",
+    )
+    parser.add_argument(
+        "--include-backtests",
+        action="store_true",
+        help="Include simulated backtest trades in prepared_trades.parquet (excluded by default).",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     admin_key = os.environ.get("ATIC_ADMIN_REGISTRATION_KEY", "").strip() or None
@@ -220,6 +250,21 @@ def run_server(argv: Sequence[str] | None = None) -> int:
             print(f"Exported versioned ATIC Parquet snapshot -> {snap_dir}")
         finally:
             store.close()
+        return 0
+
+    if args.prepare_dataset is not None:
+        prep = prepare_atic_training_dataset(
+            args.prepare_dataset,
+            args.prepare_output,
+            ohlcv_dir=args.ohlcv_dir,
+            timeframe=args.timeframe,
+            include_backtests=args.include_backtests,
+        )
+        print(
+            f"Prepared ATIC dataset ({prep.snapshot_version}): trades={prep.total_trades}, "
+            f"traders={prep.unique_traders}, folds={prep.n_folds}, "
+            f"excluded_backtests={prep.excluded_backtest_rows} -> {prep.output_dir}"
+        )
         return 0
 
     import uvicorn

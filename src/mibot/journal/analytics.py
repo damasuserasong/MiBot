@@ -272,13 +272,10 @@ def enrich_journal_with_market_context(
         j_na = j_group.loc[j_group["_entry_key"].isna()].copy()
 
         if b_group.empty or j_valid.empty:
-            for orig_col, new_col in rename_map.items():
-                j_group_copy = j_group.copy()
+            j_group_copy = j_group.copy()
+            for new_col in rename_map.values():
                 j_group_copy[new_col] = pd.NA
-                merged_parts.append(j_group_copy)
-                break
-            else:
-                merged_parts.append(j_group.copy())
+            merged_parts.append(j_group_copy)
             continue
 
         b_sorted = b_group.rename(columns=rename_map).sort_values(

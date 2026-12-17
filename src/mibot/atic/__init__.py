@@ -1,6 +1,7 @@
 """Read-only AI Trader Intelligence Collector (ATIC) subsystem."""
 
 from mibot.atic.database import ATICDatabase
+from mibot.atic.gui import ATICGuiController
 from mibot.atic.importers import ImportSummary, import_backtest_csv, import_journal_csv
 from mibot.atic.mt5_collector import ATICMT5Collector, CollectionSummary
 from mibot.atic.privacy import (
@@ -28,6 +29,7 @@ from mibot.atic.sync import SyncClient, SyncSummary
 
 __all__ = [
     "ATICDatabase",
+    "ATICGuiController",
     "ATICIdentityConfig",
     "ATICMT5Collector",
     "AccountMetadata",

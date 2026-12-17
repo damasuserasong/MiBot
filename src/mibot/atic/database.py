@@ -722,3 +722,30 @@ class ATICDatabase:
         ).fetchone()
         counts["sync_pending"] = int(pending_row["c"]) if pending_row is not None else 0
         return counts
+
+    def fetch_accounts(self) -> list[sqlite3.Row]:
+        """Return all stored pseudonymous accounts ordered newest first."""
+        return self._conn.execute(
+            "SELECT * FROM accounts ORDER BY created_at_utc DESC, account_id ASC"
+        ).fetchall()
+
+    def fetch_recent_logs(self, limit: int = 100) -> list[sqlite3.Row]:
+        """Return the latest application diagnostic log rows."""
+        return self._conn.execute(
+            "SELECT * FROM application_logs ORDER BY log_id DESC LIMIT ?",
+            (max(1, int(limit)),),
+        ).fetchall()
+
+    def fetch_sync_queue_summary(self) -> dict[str, int]:
+        """Return breakdown counts for pending, retry, acked, and total sync items."""
+        rows = self._conn.execute(
+            "SELECT status, COUNT(*) AS c FROM sync_queue GROUP BY status"
+        ).fetchall()
+        counts = {"pending": 0, "retry": 0, "acked": 0, "total": 0}
+        for row in rows:
+            status = str(row["status"])
+            cnt = int(row["c"])
+            if status in counts:
+                counts[status] = cnt
+            counts["total"] += cnt
+        return counts
