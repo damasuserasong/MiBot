@@ -43,6 +43,8 @@ mibot-meta = "mibot.ml.meta_cli:main"
 mibot-strategies = "mibot.backtest.strategy_benchmark:main"
 mibot-portfolio = "mibot.backtest.portfolio_cli:main"
 mibot-live-paper = "mibot.paper.live_mt5:main"
+mibot-atic = "mibot.atic.cli:main"
+mibot-atic-server = "mibot.atic_server.app:run_server"
 
 [tool.setuptools.packages.find]
 where = ["src"]

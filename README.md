@@ -33,11 +33,14 @@ Modular Python foundation for multi-asset market data collection, data quality a
    ```
    Optional flags include `--htf-file` (for zero-look-ahead D1 trend filtering), `--calendar-file` (economic news blackout filtering from `data/events/`), `--enable-risk-gate` (enforce `RiskManager` and regime limits in backtests), `--journal-files` (calibrate `TraderMistakeProfile` risk multipliers/blocks from prior journals), `--save-processed`, `--fast-ema`, `--slow-ema`, `--risk-pct`, `--spread-pips`, and `--slippage-pips`.
 
-5. **Analyze trader journal mistakes and market context**:
+5. **Analyze trader journal mistakes and market context** (or collect read-only MT5 deals via **ATIC**):
    ```powershell
+   python run_atic.py setup --grant-local
+   python run_atic.py collect-history --days 90
+   python run_atic.py export-journal --output data\journal\atic_reconciled.csv
    python analyze_journal.py --files data\journal\sample_trades.csv --ohlcv-file data\raw\forex\EURUSD_H1.csv
    ```
-   Copy `trade_journal_template.csv` into `data/journal/` to log live, paper, or backtested trades using the 24-column canonical schema.
+   Copy `trade_journal_template.csv` into `data/journal/` to log live, paper, or backtested trades using the 24-column canonical schema, or run the ATIC ingestion API (`python run_atic_server.py`) for multi-trader opt-in collection.
 
 6. **Train a purged walk-forward ML signal model and compare against baseline**:
    ```powershell

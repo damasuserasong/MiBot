@@ -1,0 +1,229 @@
+"""FastAPI application exposing authenticated ATIC V1 ingestion and privacy endpoints."""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+from typing import Any, Sequence
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from pydantic import BaseModel, Field
+
+from mibot.atic_server.service import (
+    AuthenticatedAgent,
+    BatchValidationError,
+    CentralIngestionService,
+    ConsentRequiredError,
+    IngestionAuthError,
+)
+from mibot.atic_server.store import CentralIngestionStore
+
+MAX_BODY_BYTES = 2 * 1024 * 1024
+
+
+class RegisterAgentRequest(BaseModel):
+    trader_id: str
+    agent_id: str
+    admin_key: str | None = None
+
+
+class HeartbeatRequest(BaseModel):
+    agent_id: str
+    queue_pending: int = Field(default=0, ge=0)
+
+
+class ConsentUpdateRequest(BaseModel):
+    scope: str
+    status: str
+    policy_version: str = "v1"
+
+
+class IngestBatchRequest(BaseModel):
+    records: list[dict[str, Any]]
+
+
+class DeletionRequest(BaseModel):
+    reason: str = "trader_request"
+
+
+def create_atic_app(
+    *,
+    db_path: Path = Path("data/atic/central_ingestion.db"),
+    admin_registration_key: str | None = None,
+) -> FastAPI:
+    """Create a configured FastAPI ingestion server backed by CentralIngestionStore."""
+    store = CentralIngestionStore(db_path)
+    service = CentralIngestionService(
+        store,
+        admin_registration_key=admin_registration_key,
+    )
+    app = FastAPI(title="MiBot ATIC Ingestion API", version="1.0.0")
+    app.state.store = store
+    app.state.service = service
+
+    @app.middleware("http")
+    async def enforce_max_body_size(request: Request, call_next: Any) -> Response:
+        content_len = request.headers.get("content-length")
+        if content_len is not None:
+            try:
+                if int(content_len) > MAX_BODY_BYTES:
+                    return Response(
+                        content='{"detail":"Payload exceeds 2 MB limit."}',
+                        status_code=413,
+                        media_type="application/json",
+                    )
+            except ValueError:
+                pass
+        body = await request.body()
+        if len(body) > MAX_BODY_BYTES:
+            return Response(
+                content='{"detail":"Payload exceeds 2 MB limit."}',
+                status_code=413,
+                media_type="application/json",
+            )
+        return await call_next(request)
+
+    def require_agent(x_api_key: str | None = Header(default=None, alias="X-API-Key")) -> AuthenticatedAgent:
+        try:
+            return service.authenticate(x_api_key)
+        except IngestionAuthError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok", "service": "atic_ingestion"}
+
+    @app.get("/v1/stats")
+    def stats() -> dict[str, Any]:
+        return store.stats()
+
+    @app.post("/v1/agents/register")
+    def register_agent(payload: RegisterAgentRequest) -> dict[str, Any]:
+        try:
+            return service.register_agent(
+                trader_id=payload.trader_id,
+                agent_id=payload.agent_id,
+                admin_key=payload.admin_key,
+            )
+        except IngestionAuthError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        except BatchValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/v1/agents/heartbeat")
+    def heartbeat(
+        payload: HeartbeatRequest,
+        agent: AuthenticatedAgent = Depends(require_agent),
+    ) -> dict[str, str]:
+        store.update_heartbeat(agent.agent_id, queue_pending=payload.queue_pending)
+        return {"status": "ok", "agent_id": agent.agent_id}
+
+    @app.post("/v1/consent/update")
+    def update_consent(
+        payload: ConsentUpdateRequest,
+        agent: AuthenticatedAgent = Depends(require_agent),
+    ) -> dict[str, Any]:
+        try:
+            return service.update_consent(
+                agent,
+                scope=payload.scope,
+                status=payload.status,
+                policy_version=payload.policy_version,
+            )
+        except BatchValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    def _handle_ingest(
+        record_type: str,
+        payload: IngestBatchRequest,
+        agent: AuthenticatedAgent,
+        idempotency_key: str | None,
+    ) -> dict[str, Any]:
+        try:
+            return service.ingest_batch(
+                agent,
+                record_type=record_type,
+                records=payload.records,
+                idempotency_key=idempotency_key or "batch-auto",
+            )
+        except ConsentRequiredError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except BatchValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/v1/trades/events/batch")
+    def ingest_trade_events(
+        payload: IngestBatchRequest,
+        agent: AuthenticatedAgent = Depends(require_agent),
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    ) -> dict[str, Any]:
+        return _handle_ingest("trade_event", payload, agent, idempotency_key)
+
+    @app.post("/v1/journals/batch")
+    def ingest_journals(
+        payload: IngestBatchRequest,
+        agent: AuthenticatedAgent = Depends(require_agent),
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    ) -> dict[str, Any]:
+        return _handle_ingest("journal", payload, agent, idempotency_key)
+
+    @app.post("/v1/backtests/batch")
+    def ingest_backtests(
+        payload: IngestBatchRequest,
+        agent: AuthenticatedAgent = Depends(require_agent),
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    ) -> dict[str, Any]:
+        return _handle_ingest("backtest_trade", payload, agent, idempotency_key)
+
+    @app.post("/v1/privacy/export")
+    def export_data(agent: AuthenticatedAgent = Depends(require_agent)) -> dict[str, Any]:
+        return service.export_trader_data(agent)
+
+    @app.post("/v1/privacy/deletion")
+    def delete_data_post(
+        payload: DeletionRequest,
+        agent: AuthenticatedAgent = Depends(require_agent),
+    ) -> dict[str, Any]:
+        return service.delete_trader_data(agent, reason=payload.reason)
+
+    @app.delete("/v1/trader/me")
+    def delete_data_delete(agent: AuthenticatedAgent = Depends(require_agent)) -> dict[str, Any]:
+        return service.delete_trader_data(agent, reason="http_delete")
+
+    return app
+
+
+def run_server(argv: Sequence[str] | None = None) -> int:
+    """CLI entry point to start the ATIC ingestion API or export Parquet snapshots."""
+    parser = argparse.ArgumentParser(
+        prog="run_atic_server.py",
+        description="Run the central ATIC FastAPI ingestion server or export Parquet datasets.",
+    )
+    parser.add_argument("--host", type=str, default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8095)
+    parser.add_argument("--db-path", type=Path, default=Path("data/atic/central_ingestion.db"))
+    parser.add_argument(
+        "--export-parquet",
+        type=Path,
+        default=None,
+        help="Optional directory to export consented records as a versioned Parquet snapshot and exit.",
+    )
+    args = parser.parse_args(list(argv) if argv is not None else None)
+
+    admin_key = os.environ.get("ATIC_ADMIN_REGISTRATION_KEY", "").strip() or None
+    if args.export_parquet is not None:
+        store = CentralIngestionStore(args.db_path)
+        try:
+            svc = CentralIngestionService(store, admin_registration_key=admin_key)
+            snap_dir = svc.export_versioned_parquet(args.export_parquet)
+            print(f"Exported versioned ATIC Parquet snapshot -> {snap_dir}")
+        finally:
+            store.close()
+        return 0
+
+    import uvicorn
+
+    app = create_atic_app(db_path=args.db_path, admin_registration_key=admin_key)
+    uvicorn.run(app, host=args.host, port=args.port)
+    return 0

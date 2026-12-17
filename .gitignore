@@ -26,6 +26,7 @@ data/processed/*
 data/journal/*
 data/paper/*
 data/events/*
+data/atic/*
 models/*
 reports/*
 !data/raw/.gitkeep
@@ -33,8 +34,14 @@ reports/*
 !data/journal/.gitkeep
 !data/paper/.gitkeep
 !data/events/.gitkeep
+!data/atic/.gitkeep
 !models/.gitkeep
 !reports/.gitkeep
+
+# Local SQLite stores
+*.db
+*.sqlite
+*.sqlite3
 
 # Experiment tracking and logs
 mlruns/

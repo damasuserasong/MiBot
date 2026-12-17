@@ -1,5 +1,19 @@
 # Change Log: AI Trading Model
 
+## 2026-12-17: Read-only ATIC local collector, deal-to-position reconciler, and FastAPI ingestion platform
+
+**Done**
+- Built local read-only ATIC subsystem (`src/mibot/atic/`, root `run_atic.py`, `mibot-atic`):
+  - Strictly read-only `ATICMT5Collector` with resumable checkpoints, non-trade deal filtering, and zero trading methods.
+  - 11-table WAL-mode SQLite schema (`ATICDatabase`) keeping immutable `raw_source_events` separate from `trade_events`, reconciled `positions`, `trader_journals`, `backtest_runs`/`backtest_trades`, `consent_records`, `collection_checkpoints`, and durable `sync_queue`.
+  - Privacy & granular consent (`ConsentManager`, device-salted anonymous `trader_id`, pseudonymous `account_id`, `shared_training` disabled by default) plus PII-dropping CSV journal/backtest importers (`importers.py`).
+  - Partial-close-aware `reconcile_deals_to_positions()` and canonical 24-column MiBot journal exporter (`export_positions_to_journal_df()`), plus offline-resilient `SyncClient`.
+- Built central authenticated ingestion service (`src/mibot/atic_server/`, root `run_atic_server.py`, `mibot-atic-server`) with FastAPI endpoints (`/health`, `/v1/stats`, `/v1/agents/register`, `/v1/agents/heartbeat`, `/v1/consent/update`, batch ingest routes, `/v1/privacy/export`, `/v1/privacy/deletion`, `DELETE /v1/trader/me`), SHA-256 per-installation API keys, authoritative server-side consent enforcement, 500-record / 2 MB limits, `(trader_id, record_id)` deduplication, and `export_versioned_parquet()`.
+- Added unit and live-uvicorn integration tests in `tests/test_atic_local.py` and `tests/test_atic_server_and_sync.py`, ignored `data/atic/*` and `*.db`, and updated `docs/ARCHITECTURE.md` and `README.md`.
+
+**Next**
+- Import/collect real trading history or journals via `run_atic.py` and review exported reconciled trades alongside economic calendars (`data/events/`).
+
 ## 2026-12-17: Portfolio backtester, CSCV PBO, live MT5 paper polling, dry-run execution gateway, and governance alerts
 
 **Done**
