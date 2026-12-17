@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from pathlib import Path
+from typing import Any, Sequence
 
 import pandas as pd
 
-from mibot.journal.analytics import analyze_journal
+from mibot.journal.analytics import (
+    analyze_journal,
+    enrich_journal_with_market_context,
+    import_journal_files,
+)
 from mibot.journal.validator import validate_journal
 
 
@@ -286,6 +291,26 @@ def build_trader_mistake_profile(
         alignment_multipliers=alignment_multipliers,
         blocked_conditions=tuple(blocked),
         rules=tuple(rules),
+    )
+
+
+def calibrate_mistake_profile_from_files(
+    journal_files: Sequence[Path],
+    market_df: pd.DataFrame | None = None,
+    *,
+    max_risk_pct: float = 2.0,
+) -> TraderMistakeProfile:
+    """Import journal CSVs, optionally enrich with closed bars, and build risk profile."""
+    journal_df = import_journal_files(journal_files)
+    enriched_df = (
+        enrich_journal_with_market_context(journal_df, market_df)
+        if market_df is not None and not market_df.empty
+        else None
+    )
+    return build_trader_mistake_profile(
+        journal_df,
+        enriched_df=enriched_df,
+        max_risk_pct=max_risk_pct,
     )
 
 

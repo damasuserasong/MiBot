@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from mibot.data.cleaning import classify_forex_session
 from mibot.events.calendar import EconomicCalendar
 from mibot.intelligence.regime import MarketRegime
+from mibot.journal.mistake_priors import TraderMistakeProfile
 from mibot.risk.exposure import (
     OpenPositionSnapshot,
     decompose_currency_exposure,
@@ -85,8 +87,14 @@ def _normalize_regime(regime: MarketRegime | str | None) -> MarketRegime | None:
 class RiskManager:
     """Independent pre-trade risk gate that can veto any rule or AI signal."""
 
-    def __init__(self, limits: RiskLimits | None = None) -> None:
+    def __init__(
+        self,
+        limits: RiskLimits | None = None,
+        *,
+        mistake_profile: TraderMistakeProfile | None = None,
+    ) -> None:
         self.limits = limits or RiskLimits()
+        self.mistake_profile = mistake_profile
 
     def evaluate_signal(
         self,
@@ -99,6 +107,10 @@ class RiskManager:
         calendar: EconomicCalendar | None = None,
         requested_risk_pct: float | None = None,
         evaluation_time_utc: object | None = None,
+        session: str | None = None,
+        emotion_state: str | None = None,
+        is_counter_trend: bool = False,
+        mistake_profile: TraderMistakeProfile | None = None,
     ) -> RiskDecision:
         """Evaluate a candidate signal against all risk, regime, news, and currency limits."""
         rejections: list[str] = []
@@ -184,6 +196,32 @@ class RiskManager:
         if resolved_regime is MarketRegime.HIGH_VOLATILITY:
             effective_risk *= 0.5
             warnings.append("high_volatility_risk_halved")
+
+        active_profile = (
+            mistake_profile if mistake_profile is not None else self.mistake_profile
+        )
+        if active_profile is not None:
+            check_ts = (
+                evaluation_time_utc
+                if evaluation_time_utc is not None
+                else signal.timestamp_utc
+            )
+            resolved_session = (
+                session.strip().lower()
+                if session and session.strip()
+                else classify_forex_session(check_ts)
+            )
+            profile_mult = active_profile.recommended_risk_multiplier(
+                session=resolved_session,
+                emotion_state=emotion_state,
+                is_counter_trend=is_counter_trend,
+            )
+            if profile_mult <= 0.0:
+                rejections.append("mistake_profile_blocked")
+                effective_risk = 0.0
+            elif profile_mult < 1.0:
+                effective_risk *= profile_mult
+                warnings.append(f"mistake_profile_risk_scaled_{profile_mult:.2f}x")
 
         if signal.side is not SignalSide.FLAT:
             projected_positions = [

@@ -158,6 +158,17 @@ class StrategySelector:
             )
 
         if self.risk_manager is not None:
+            bar_session = (
+                str(bar["session"]).strip().lower()
+                if "session" in bar.index and not pd.isna(bar["session"])
+                else None
+            )
+            is_counter_trend = False
+            if "trend_regime" in bar.index and not pd.isna(bar["trend_regime"]):
+                trend_val = float(bar["trend_regime"])
+                dir_num = 1.0 if cand.side is SignalSide.LONG else -1.0
+                is_counter_trend = (trend_val != 0.0) and (dir_num * trend_val < 0.0)
+
             decision = self.risk_manager.evaluate_signal(
                 cand,
                 account_state,
@@ -165,6 +176,9 @@ class StrategySelector:
                 current_spread_pips=spread_pips,
                 regime=regime,
                 calendar=self.calendar,
+                evaluation_time_utc=bar["timestamp_utc"],
+                session=bar_session,
+                is_counter_trend=is_counter_trend,
             )
             if not decision.approved:
                 conflicting.extend(decision.rejection_reasons)

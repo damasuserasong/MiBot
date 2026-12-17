@@ -31,7 +31,7 @@ Modular Python foundation for multi-asset market data collection, data quality a
    ```powershell
    python run_backtest.py --data-file data\raw\forex\EURUSD_H1.csv --export-journal data\journal\baseline_eurusd_h1.csv
    ```
-   Optional flags include `--htf-file` (for zero-look-ahead D1 trend filtering), `--calendar-file` (economic news blackout filtering from `data/events/`), `--enable-risk-gate` (enforce `RiskManager` and regime limits in backtests), `--save-processed`, `--fast-ema`, `--slow-ema`, `--risk-pct`, `--spread-pips`, and `--slippage-pips`.
+   Optional flags include `--htf-file` (for zero-look-ahead D1 trend filtering), `--calendar-file` (economic news blackout filtering from `data/events/`), `--enable-risk-gate` (enforce `RiskManager` and regime limits in backtests), `--journal-files` (calibrate `TraderMistakeProfile` risk multipliers/blocks from prior journals), `--save-processed`, `--fast-ema`, `--slow-ema`, `--risk-pct`, `--spread-pips`, and `--slippage-pips`.
 
 5. **Analyze trader journal mistakes and market context**:
    ```powershell
@@ -55,6 +55,7 @@ Modular Python foundation for multi-asset market data collection, data quality a
    ```powershell
    python run_paper.py --data-file data\raw\forex\EURUSD_H1.csv --state-file data\paper\state.json --audit-log data\paper\decisions.jsonl --export-journal data\paper\paper_trades.csv --check-readiness
    ```
+   Optional flags include `--model-dir`, `--calendar-file`, and `--journal-files` (to apply prior trader mistake scaling/blocking in `RiskManager`).
 
 8. **Generate the self-contained HTML oversight dashboard**:
    ```powershell

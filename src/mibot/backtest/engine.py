@@ -182,6 +182,7 @@ def run_backtest(
     open_pos: dict[str, object] | None = None
     has_session_col = "session" in df.columns
     has_regime_col = "market_regime" in df.columns
+    has_trend_col = "trend_regime" in df.columns
     last_idx = len(df) - 1
 
     for i in range(len(df)):
@@ -226,6 +227,16 @@ def run_backtest(
                     if has_regime_col and not pd.isna(row["market_regime"])
                     else None
                 )
+                bar_session = (
+                    str(row["session"]).strip().lower()
+                    if has_session_col and not pd.isna(row["session"])
+                    else classify_forex_session(ts)
+                )
+                is_counter_trend = False
+                if has_trend_col and not pd.isna(row["trend_regime"]):
+                    trend_val = float(row["trend_regime"])
+                    dir_num = 1.0 if sig.side is SignalSide.LONG else -1.0
+                    is_counter_trend = (trend_val != 0.0) and (dir_num * trend_val < 0.0)
                 risk_state = AccountRiskState(
                     equity=equity,
                     peak_equity=peak_equity,
@@ -244,6 +255,8 @@ def run_backtest(
                     calendar=cfg.calendar,
                     requested_risk_pct=cfg.risk_per_trade_pct,
                     evaluation_time_utc=ts,
+                    session=bar_session,
+                    is_counter_trend=is_counter_trend,
                 )
                 if not decision.approved:
                     approved = False

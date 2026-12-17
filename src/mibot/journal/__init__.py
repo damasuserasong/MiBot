@@ -11,6 +11,7 @@ from mibot.journal.mistake_priors import (
     MistakeRiskRule,
     TraderMistakeProfile,
     build_trader_mistake_profile,
+    calibrate_mistake_profile_from_files,
     format_mistake_profile,
 )
 from mibot.journal.schema import (
@@ -49,6 +50,7 @@ __all__ = [
     "ValidationIssue",
     "analyze_journal",
     "build_trader_mistake_profile",
+    "calibrate_mistake_profile_from_files",
     "detect_rule_mistakes",
     "enrich_journal_with_market_context",
     "format_mistake_profile",

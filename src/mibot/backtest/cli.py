@@ -23,8 +23,12 @@ from mibot.data.storage import load_ohlcv, resolve_storage_formats
 from mibot.events.calendar import EconomicCalendar
 from mibot.intelligence.regime import classify_market_regime
 from mibot.intelligence.structure import detect_market_structure
+from mibot.journal.mistake_priors import (
+    calibrate_mistake_profile_from_files,
+    format_mistake_profile,
+)
 from mibot.journal.validator import validate_journal
-from mibot.risk.engine import RiskManager
+from mibot.risk.engine import RiskLimits, RiskManager
 from mibot.signals.baseline import EMAATRTrendStrategy
 
 logger = logging.getLogger(__name__)
@@ -128,6 +132,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Enforce independent RiskManager pre-trade risk limits and regime checks.",
     )
     parser.add_argument(
+        "--journal-files",
+        nargs="+",
+        type=Path,
+        default=None,
+        help="Optional prior trader journal CSV(s) to calibrate a TraderMistakeProfile risk gate.",
+    )
+    parser.add_argument(
         "--save-processed",
         type=Path,
         default=None,
@@ -185,7 +196,16 @@ def run_cli(args: argparse.Namespace) -> int:
             featured_df.to_csv(target, index=False)
         print(f"Saved processed dataset: {target}")
 
-    if args.enable_risk_gate:
+    mistake_profile = None
+    if args.journal_files:
+        mistake_profile = calibrate_mistake_profile_from_files(
+            args.journal_files,
+            featured_df,
+        )
+        print(format_mistake_profile(mistake_profile))
+
+    use_risk_gate = args.enable_risk_gate or mistake_profile is not None
+    if use_risk_gate:
         featured_df = classify_market_regime(detect_market_structure(featured_df))
 
     calendar = (
@@ -193,7 +213,14 @@ def run_cli(args: argparse.Namespace) -> int:
         if args.calendar_file is not None
         else None
     )
-    risk_manager = RiskManager() if args.enable_risk_gate else None
+    risk_manager = (
+        RiskManager(
+            RiskLimits(max_risk_per_trade_pct=args.risk_pct),
+            mistake_profile=mistake_profile,
+        )
+        if use_risk_gate
+        else None
+    )
 
     strategy = EMAATRTrendStrategy(
         fast_ema=args.fast_ema,

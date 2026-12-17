@@ -16,12 +16,18 @@ import pandas as pd
 
 from mibot.backtest.cli import main as backtest_cli_main
 from mibot.data.cleaning import add_baseline_features
+from mibot.intelligence.regime import MarketRegime
 from mibot.journal import (
+    TraderMistakeProfile,
     build_trader_mistake_profile,
     enrich_journal_with_market_context,
     format_mistake_profile,
 )
 from mibot.journal.cli import main as journal_cli_main
+from mibot.paper.cli import main as paper_cli_main
+from mibot.risk.engine import AccountRiskState, RiskLimits, RiskManager
+from mibot.signals.base import Signal, SignalSide, SignalStrategy
+from mibot.signals.selector import StrategySelector
 
 
 def _make_ohlcv_with_trend(periods: int = 160) -> pd.DataFrame:
@@ -202,6 +208,165 @@ class MistakePriorsAndCliTests(unittest.TestCase):
                 ]
             )
             self.assertEqual(b_rc, 0)
+
+    def test_risk_manager_enforces_mistake_profile_scaling_and_blocks(self) -> None:
+        profile = TraderMistakeProfile(
+            total_trades=12,
+            clean_avg_r=0.8,
+            mistake_avg_r=-0.5,
+            detected_rule_mistakes={},
+            session_multipliers={"asian": 0.0, "new_york": 0.5, "london": 1.0},
+            emotion_multipliers={"frustrated": 0.0, "calm": 1.0},
+            alignment_multipliers={"counter_trend": 0.0, "with_trend": 1.0},
+            blocked_conditions=(
+                "session:asian",
+                "emotion:frustrated",
+                "alignment:counter_trend",
+            ),
+            rules=(),
+        )
+        rm = RiskManager(
+            RiskLimits(max_risk_per_trade_pct=1.0),
+            mistake_profile=profile,
+        )
+        state = AccountRiskState(equity=10_000.0, peak_equity=10_000.0)
+        sig = Signal(
+            timestamp_utc=pd.Timestamp("2026-08-05T10:00:00Z"),
+            symbol="EURUSD",
+            timeframe="H1",
+            side=SignalSide.LONG,
+            confidence=0.8,
+            strategy_name="test_trend",
+            stop_loss=1.0950,
+            take_profit=1.1100,
+        )
+
+        blocked_session = rm.evaluate_signal(
+            sig,
+            state,
+            current_price=1.1000,
+            regime=MarketRegime.STRONG_UPTREND,
+            session="asian",
+            is_counter_trend=False,
+        )
+        self.assertFalse(blocked_session.approved)
+        self.assertEqual(blocked_session.approved_risk_pct, 0.0)
+        self.assertIn("mistake_profile_blocked", blocked_session.rejection_reasons)
+
+        blocked_counter = rm.evaluate_signal(
+            sig,
+            state,
+            current_price=1.1000,
+            regime=MarketRegime.STRONG_UPTREND,
+            session="london",
+            is_counter_trend=True,
+        )
+        self.assertFalse(blocked_counter.approved)
+        self.assertIn("mistake_profile_blocked", blocked_counter.rejection_reasons)
+
+        scaled = rm.evaluate_signal(
+            sig,
+            state,
+            current_price=1.1000,
+            regime=MarketRegime.STRONG_UPTREND,
+            session="new_york",
+            is_counter_trend=False,
+        )
+        self.assertTrue(scaled.approved)
+        self.assertAlmostEqual(scaled.approved_risk_pct, 0.5)
+        self.assertIn("mistake_profile_risk_scaled_0.50x", scaled.warnings)
+
+        allowed = rm.evaluate_signal(
+            sig,
+            state,
+            current_price=1.1000,
+            regime=MarketRegime.STRONG_UPTREND,
+            session="london",
+            emotion_state="calm",
+            is_counter_trend=False,
+        )
+        self.assertTrue(allowed.approved)
+        self.assertAlmostEqual(allowed.approved_risk_pct, 1.0)
+
+    def test_selector_backtest_and_paper_cli_enforce_mistake_profile(self) -> None:
+        class _DummyTrend(SignalStrategy):
+            name = "dummy_trend"
+
+            def generate_signals(self, ohlcv: pd.DataFrame) -> list[Signal]:
+                return []
+
+        profile = TraderMistakeProfile(
+            total_trades=10,
+            clean_avg_r=0.9,
+            mistake_avg_r=-0.6,
+            detected_rule_mistakes={},
+            session_multipliers={"asian": 0.0, "london": 1.0},
+            emotion_multipliers={},
+            alignment_multipliers={"counter_trend": 0.0},
+            blocked_conditions=("session:asian", "alignment:counter_trend"),
+            rules=(),
+        )
+        selector = StrategySelector(
+            trend_strategy=_DummyTrend(),
+            risk_manager=RiskManager(
+                RiskLimits(max_risk_per_trade_pct=1.0),
+                mistake_profile=profile,
+            ),
+        )
+        ts = pd.Timestamp("2026-08-05T02:00:00Z")
+        bar = pd.Series(
+            {
+                "timestamp_utc": ts,
+                "symbol": "EURUSD",
+                "timeframe": "H1",
+                "close": 1.1000,
+                "session": "asian",
+                "trend_regime": 1,
+                "market_regime": MarketRegime.STRONG_UPTREND.value,
+            }
+        )
+        cand = Signal(
+            timestamp_utc=ts,
+            symbol="EURUSD",
+            timeframe="H1",
+            side=SignalSide.LONG,
+            confidence=0.85,
+            strategy_name="dummy_trend",
+            stop_loss=1.0950,
+            take_profit=1.1100,
+            rationale="Uptrend setup",
+        )
+        approved, audit = selector.evaluate_bar(
+            bar,
+            {"dummy_trend": cand},
+            AccountRiskState(equity=10_000.0, peak_equity=10_000.0),
+        )
+        self.assertIsNone(approved)
+        self.assertIn("mistake_profile_blocked", audit.rejection_reasons)
+
+        ohlcv = _make_ohlcv_with_trend(160)
+        entry_times = [pd.Timestamp(ohlcv["timestamp_utc"].iloc[80 + k * 4]) for k in range(8)]
+        journal_df = _make_sample_journal(entry_times)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            ohlcv_path = tmp_dir / "EURUSD_H1.csv"
+            journal_path = tmp_dir / "journal.csv"
+            ohlcv.to_csv(ohlcv_path, index=False)
+            journal_df.to_csv(journal_path, index=False)
+
+            self.assertEqual(
+                backtest_cli_main(
+                    ["--data-file", str(ohlcv_path), "--journal-files", str(journal_path)]
+                ),
+                0,
+            )
+            self.assertEqual(
+                paper_cli_main(
+                    ["--data-file", str(ohlcv_path), "--journal-files", str(journal_path)]
+                ),
+                0,
+            )
 
 
 if __name__ == "__main__":

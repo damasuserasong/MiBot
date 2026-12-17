@@ -1,5 +1,16 @@
 # Change Log: AI Trading Model
 
+## 2026-12-17: Wire TraderMistakeProfile into RiskManager, StrategySelector, backtests, and paper trading
+
+**Done**
+- Updated `RiskManager` (`src/mibot/risk/engine.py`) to accept an optional `TraderMistakeProfile` and enforce session, emotion-state, and counter-trend risk multipliers (`1.0x` allow, `0.5x` reduce, `0.0x` hard veto with `mistake_profile_blocked` reason) prior to currency-exposure checks.
+- Updated `StrategySelector.evaluate_bar()` (`src/mibot/signals/selector.py`) and `run_backtest()` (`src/mibot/backtest/engine.py`) to pass bar session labels and trend alignment (`is_counter_trend`) to `RiskManager.evaluate_signal()`.
+- Added `calibrate_mistake_profile_from_files()` in `src/mibot/journal/mistake_priors.py` and wired `--journal-files` into both `run_backtest.py` (`src/mibot/backtest/cli.py`) and `run_paper.py` (`src/mibot/paper/cli.py`).
+- Added unit tests in `tests/test_mistake_priors.py` and updated `docs/ARCHITECTURE.md` and `README.md`.
+
+**Next**
+- Populate real human trader journals in `data/journal/` and economic calendar CSVs in `data/events/`, then benchmark and tune primary strategies (including Breakout and Momentum) across the 25,000-bar datasets.
+
 ## 2026-12-17: Small-N & pooled meta-labeling, trader mistake risk profile, and backtest calendar/risk gate
 
 **Done**

@@ -12,9 +12,13 @@ import numpy as np
 
 from mibot.backtest.engine import BacktestConfig, run_cost_stress_test
 from mibot.backtest.metrics import bars_per_year, deflated_sharpe_ratio
-from mibot.data.cleaning import clean_ohlcv
+from mibot.data.cleaning import add_baseline_features, clean_ohlcv
 from mibot.data.storage import load_ohlcv
 from mibot.events.calendar import EconomicCalendar
+from mibot.journal.mistake_priors import (
+    calibrate_mistake_profile_from_files,
+    format_mistake_profile,
+)
 from mibot.ml.trainer import TrainedSignalModel
 from mibot.monitoring.drift import evaluate_performance_drift
 from mibot.monitoring.readiness import evaluate_live_readiness
@@ -65,6 +69,13 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="Optional economic calendar CSV for news blackouts.",
+    )
+    parser.add_argument(
+        "--journal-files",
+        nargs="+",
+        type=Path,
+        default=None,
+        help="Optional prior trader journal CSV(s) to calibrate TraderMistakeProfile risk multipliers/blocks.",
     )
     parser.add_argument(
         "--state-file",
@@ -119,7 +130,19 @@ def run_cli(args: argparse.Namespace) -> int:
         if args.calendar_file is not None
         else None
     )
-    risk_manager = RiskManager(RiskLimits(max_risk_per_trade_pct=args.risk_pct))
+    mistake_profile = None
+    if args.journal_files:
+        market_context_df = add_baseline_features(cleaned_df)
+        mistake_profile = calibrate_mistake_profile_from_files(
+            args.journal_files,
+            market_context_df,
+        )
+        print(format_mistake_profile(mistake_profile))
+
+    risk_manager = RiskManager(
+        RiskLimits(max_risk_per_trade_pct=args.risk_pct),
+        mistake_profile=mistake_profile,
+    )
     selector = StrategySelector(
         trend_strategy=trend_strategy,
         range_strategy=range_strategy,
