@@ -23,6 +23,7 @@ from mibot.ml.features import build_ml_features
 from mibot.risk.engine import RiskLimits, RiskManager
 from mibot.signals.baseline import EMAATRTrendStrategy
 from mibot.signals.breakout import VolatilityBreakoutStrategy
+from mibot.signals.liquidity_sweep import LiquiditySweepStrategy
 from mibot.signals.mean_reversion import MeanReversionStrategy
 from mibot.signals.momentum import MomentumPullbackStrategy
 
@@ -68,6 +69,7 @@ def _summarize_stress(report: BacktestReport) -> dict[str, Any]:
 def benchmark_strategies_pair(
     symbol: str,
     *,
+    timeframe: str = "H1",
     data_dir: Path = Path("data/raw/forex"),
     holdout_fraction: float = 0.25,
     commission_per_100k: float = 7.0,
@@ -75,19 +77,20 @@ def benchmark_strategies_pair(
     slippage_pips: float = 0.2,
     enable_risk_gate: bool = False,
 ) -> dict[str, Any]:
-    """Evaluate all 4 primary strategy archetypes with untouched holdout and 2x cost stress."""
+    """Evaluate all 5 primary strategy archetypes with untouched holdout and 2x cost stress."""
     if not 0.05 <= holdout_fraction <= 0.5:
         raise ValueError("holdout_fraction must be between 0.05 and 0.50.")
 
-    h1_path = _resolve_pair_file(data_dir, symbol, "H1")
-    if h1_path is None:
-        raise FileNotFoundError(f"Missing H1 dataset for {symbol} under {data_dir}.")
-    d1_path = _resolve_pair_file(data_dir, symbol, "D1")
+    tf_upper = timeframe.upper()
+    tf_path = _resolve_pair_file(data_dir, symbol, tf_upper)
+    if tf_path is None:
+        raise FileNotFoundError(f"Missing {tf_upper} dataset for {symbol} under {data_dir}.")
+    d1_path = _resolve_pair_file(data_dir, symbol, "D1") if tf_upper != "D1" else None
 
-    h1_clean, _ = clean_ohlcv(load_ohlcv(h1_path))
+    tf_clean, _ = clean_ohlcv(load_ohlcv(tf_path))
     d1_clean = clean_ohlcv(load_ohlcv(d1_path))[0] if d1_path is not None else None
 
-    featured = build_ml_features(h1_clean, htf_df=d1_clean)
+    featured = build_ml_features(tf_clean, htf_df=d1_clean)
     featured = classify_market_regime(detect_market_structure(featured))
 
     split_idx = int(len(featured) * (1.0 - holdout_fraction))
@@ -131,6 +134,14 @@ def benchmark_strategies_pair(
                 use_htf_filter=use_htf,
             ),
         ),
+        (
+            "liquidity_sweep_htf",
+            LiquiditySweepStrategy(
+                sl_atr_mult=1.5,
+                tp_atr_mult=3.0,
+                use_htf_filter=use_htf,
+            ),
+        ),
     ]
 
     risk_mgr = (
@@ -164,6 +175,7 @@ def benchmark_strategies_pair(
 
     return {
         "symbol": symbol.upper(),
+        "timeframe": tf_upper,
         "eval_bars": int(len(eval_df)),
         "holdout_bars": int(len(holdout_df)),
         "eval_range": [
@@ -189,6 +201,7 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="+",
         default=["EURUSD", "GBPUSD", "USDJPY"],
     )
+    parser.add_argument("--timeframe", type=str, default="H1")
     parser.add_argument("--data-dir", type=Path, default=Path("data/raw/forex"))
     parser.add_argument("--holdout-fraction", type=float, default=0.25)
     parser.add_argument("--commission-per-100k", type=float, default=7.0)
@@ -208,6 +221,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for sym in args.symbols:
         pair_res = benchmark_strategies_pair(
             sym,
+            timeframe=args.timeframe,
             data_dir=args.data_dir,
             holdout_fraction=args.holdout_fraction,
             commission_per_100k=args.commission_per_100k,
@@ -217,7 +231,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         results.append(pair_res)
         print(
-            f"=== {pair_res['symbol']} 4-Strategy Benchmark "
+            f"=== {pair_res['symbol']} {pair_res['timeframe']} {len(pair_res['strategies'])}-Strategy Benchmark "
             f"(eval={pair_res['eval_bars']} bars | holdout={pair_res['holdout_bars']} bars) ==="
         )
         for label, entry in pair_res["strategies"].items():

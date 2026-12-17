@@ -1,5 +1,16 @@
 # Change Log: AI Trading Model
 
+## 2026-12-17: H4 timeframe research, LiquiditySweepStrategy, and OOS holdout splits
+
+**Done**
+- Collected and validated `10,000` live MetaQuotes-Demo MT5 `H4` bars (~6.4 years) each for `EURUSD`, `GBPUSD`, and `USDJPY` (`data/raw/forex/{EURUSD,GBPUSD,USDJPY}_H4.parquet`).
+- Added `LiquiditySweepStrategy` (`src/mibot/signals/liquidity_sweep.py`) targeting causal swing high/low liquidity sweeps with rejection-candle confirmation, cooldown, and optional `D1` trend alignment.
+- Added `--timeframe` (`H1`/`H4`) and `liquidity_sweep_htf` support to `benchmark_strategies.py` (`mibot-strategies`) and `benchmark_meta.py` (`mibot-meta`), including chronological early-OOS (`75%`) vs. late-OOS holdout (`25%`) reporting inside `_evaluate_pair_oos_slice()`.
+- Added `tests/test_liquidity_sweep.py` and updated `docs/ARCHITECTURE.md` and `README.md`.
+
+**Next**
+- Promote whichever `(pair, timeframe, strategy)` setup holds positive net expectancy and `2.0x` cost-stress survival across both eval and untouched holdout slices.
+
 ## 2026-12-17: Multi-strategy expansion (Breakout & Momentum) and holdout benchmark
 
 **Done**

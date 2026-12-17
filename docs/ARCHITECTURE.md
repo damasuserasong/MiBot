@@ -155,7 +155,8 @@ Automated rule checks in `detect_rule_mistakes()` flag:
 - `MeanReversionStrategy` (`mean_reversion.py`) fades RSI extremes strictly within sideways market regimes.
 - `VolatilityBreakoutStrategy` (`breakout.py`) breaks causal `shift(1)` N-bar Donchian highs/lows gated by `volatility_ratio`, active sessions, and optional HTF alignment.
 - `MomentumPullbackStrategy` (`momentum.py`) enters ADX-confirmed pullbacks resuming past the fast EMA with structural bias, bar cooldown, and optional HTF filtering.
-- `benchmark_strategies.py` (`mibot-strategies`) compares all 4 archetypes chronologically (`75%` eval / `25%` untouched holdout) with `n_trials=4` DSR penalties and `1.0x`/`1.5x`/`2.0x` cost stress.
+- `LiquiditySweepStrategy` (`liquidity_sweep.py`) detects causal swing high/low stop sweeps confirmed by rejection-candle geometry, bar cooldown, and optional HTF trend alignment.
+- `benchmark_strategies.py` (`mibot-strategies`) compares all 5 archetypes chronologically (`75%` eval / `25%` untouched holdout) across `--timeframe H1` or `H4` with `n_trials=5` DSR penalties and `1.0x`/`1.5x`/`2.0x` cost stress.
 - `run_backtest()` executes signals generated on bar `i` close at **bar `i + 1` open** (eliminating same-bar look-ahead), models half-spread and slippage on fills, sizes positions from fixed `risk_per_trade_pct`, and resolves simultaneous intrabar SL/TP hits conservatively in favor of **stop-loss**.
 - `trades_to_journal_df()` exports `BacktestTrade` records directly into the canonical 24-column Trader Journal schema so simulated trades flow into `validate_journal()` alongside live and paper trades.
 

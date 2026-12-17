@@ -3,6 +3,7 @@
 from mibot.signals.base import Signal, SignalSide, SignalStrategy
 from mibot.signals.baseline import EMAATRTrendStrategy
 from mibot.signals.breakout import VolatilityBreakoutStrategy
+from mibot.signals.liquidity_sweep import LiquiditySweepStrategy
 from mibot.signals.mean_reversion import MeanReversionStrategy
 from mibot.signals.momentum import MomentumPullbackStrategy
 from mibot.signals.ml_strategy import (
@@ -19,6 +20,7 @@ from mibot.signals.selector import (
 __all__ = [
     "DecisionAuditRecord",
     "EMAATRTrendStrategy",
+    "LiquiditySweepStrategy",
     "MLSignalStrategy",
     "MeanReversionStrategy",
     "MetaFilteredStrategy",
