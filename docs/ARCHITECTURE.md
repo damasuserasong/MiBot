@@ -19,6 +19,7 @@ MiBot/
 ├── run_paper.py                 # Root CLI wrapper for paper-trading replay & readiness gate
 ├── build_dashboard.py           # Root CLI wrapper for self-contained HTML/JSON oversight reports
 ├── benchmark_pairs.py           # Root CLI wrapper for multi-pair strictly-OOS benchmarks
+├── benchmark_meta.py            # Root CLI wrapper for OOS meta-labeling trade-quality benchmarks
 ├── trade_journal_template.csv   # Canonical 24-column CSV header for trader logs
 ├── economic_calendar_template.csv # Canonical CSV header for macroeconomic news events
 ├── pyproject.toml               # Package metadata, optional extras, pytest config
@@ -55,7 +56,7 @@ MiBot/
 │   │   ├── base.py              # SignalSide, Signal, SignalStrategy (no execution)
 │   │   ├── baseline.py          # EMAATRTrendStrategy rule-based crossover signals
 │   │   ├── mean_reversion.py    # MeanReversionStrategy for sideways regimes
-│   │   ├── ml_strategy.py       # MLSignalStrategy & strictly-OOS PrecomputedProbabilityStrategy
+│   │   ├── ml_strategy.py       # MLSignalStrategy, PrecomputedProbabilityStrategy & MetaFilteredStrategy
 │   │   └── selector.py          # Regime-aware StrategySelector & DecisionAuditRecord
 │   ├── intelligence/
 │   │   ├── structure.py         # Causal swing pivots, liquidity sweeps, Wilder ADX
@@ -70,6 +71,8 @@ MiBot/
 │   │   ├── walk_forward.py      # Purged chronological train/test fold generator
 │   │   ├── trainer.py           # Calibrated LightGBM / HGB walk-forward trainer
 │   │   ├── benchmark.py         # Multi-pair strictly-OOS & 2x stress benchmark runner
+│   │   ├── meta_label.py        # Bar-purged meta-labeling dataset & trade-quality trainer
+│   │   ├── meta_cli.py          # Unfiltered vs. OOS meta-filtered benchmark CLI
 │   │   └── cli.py               # Walk-forward training & OOS comparison CLI
 │   └── backtest/
 │       ├── metrics.py           # Sortino, recovery factor, Deflated Sharpe Ratio (DSR)
@@ -165,6 +168,7 @@ Automated rule checks in `detect_rule_mistakes()` flag:
 - `build_triple_barrier_labels()` evaluates next-bar-open ATR barriers over `horizon_bars` with conservative SL-first tie-breaking and `NaN` masking on right-censored tail bars.
 - `generate_walk_forward_splits()` and `train_walk_forward()` enforce a `purge_gap` (default `horizon_bars`) between expanding training windows and out-of-sample test folds, using `LGBMClassifier` when `lightgbm` is installed or scikit-learn `HistGradientBoostingClassifier` out of the box.
 - `PrecomputedProbabilityStrategy` evaluates strictly out-of-sample walk-forward probabilities in `train_model.py` and `benchmark_pairs.py`, while `MLSignalStrategy` wraps a saved/loaded `TrainedSignalModel` for live/paper replay.
+- `build_meta_dataset()`, `train_meta_walk_forward()`, and `MetaFilteredStrategy` implement López de Prado's meta-labeling with strict bar-index purging (`max_train_bar_index + purge_bars < min_test_bar_index`) so primary strategies propose direction and the meta-model filters setup quality.
 
 ## 7. Resilience, Governance & Overfitting Safeguards
 

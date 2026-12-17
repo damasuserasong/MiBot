@@ -46,6 +46,7 @@ Modular Python foundation for multi-asset market data collection, data quality a
    Run the multi-pair out-of-sample benchmark (`EURUSD`, `GBPUSD`, `USDJPY`):
    ```powershell
    python benchmark_pairs.py --output-json reports\multi_pair_benchmark.json
+   python benchmark_meta.py --output-json reports\meta_benchmark.json
    ```
 
 7. **Run signals-only paper trading replay and check live-pilot readiness**:

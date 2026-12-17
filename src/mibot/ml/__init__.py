@@ -7,6 +7,15 @@ from mibot.ml.features import (
     build_triple_barrier_labels,
     compute_ev_threshold,
 )
+from mibot.ml.meta_label import (
+    META_EXTRA_COLUMNS,
+    META_HTF_EXTRA_COLUMNS,
+    MetaFoldMetrics,
+    MetaLabelConfig,
+    MetaWalkForwardResult,
+    build_meta_dataset,
+    train_meta_walk_forward,
+)
 from mibot.ml.trainer import (
     FoldMetrics,
     ModelConfig,
@@ -19,14 +28,21 @@ from mibot.ml.walk_forward import WalkForwardFold, generate_walk_forward_splits
 __all__ = [
     "FoldMetrics",
     "HTF_FEATURE_COLUMNS",
+    "META_EXTRA_COLUMNS",
+    "META_HTF_EXTRA_COLUMNS",
     "ML_FEATURE_COLUMNS",
+    "MetaFoldMetrics",
+    "MetaLabelConfig",
+    "MetaWalkForwardResult",
     "ModelConfig",
     "TrainedSignalModel",
     "WalkForwardFold",
     "WalkForwardResult",
+    "build_meta_dataset",
     "build_ml_features",
     "build_triple_barrier_labels",
     "compute_ev_threshold",
     "generate_walk_forward_splits",
+    "train_meta_walk_forward",
     "train_walk_forward",
 ]

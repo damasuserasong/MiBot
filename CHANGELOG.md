@@ -1,5 +1,16 @@
 # Change Log: AI Trading Model
 
+## 2026-12-17: Meta-labeling trade-quality filter and live benchmark
+
+**Done**
+- Added `src/mibot/ml/meta_label.py` (`build_meta_dataset`, `train_meta_walk_forward`, `MetaLabelConfig`, `MetaFoldMetrics`, `MetaWalkForwardResult`) implementing López de Prado's meta-labeling with strict bar-index purging (`max_train_bar_index + purge_bars < min_test_bar_index`).
+- Added `MetaFilteredStrategy` in `src/mibot/signals/ml_strategy.py` to gate primary strategy setups using strictly out-of-sample meta-model probabilities.
+- Added `src/mibot/ml/meta_cli.py` and root `benchmark_meta.py` (`mibot-meta` in `pyproject.toml`) comparing unfiltered vs. meta-filtered `EMAATRTrendStrategy` and `MeanReversionStrategy` across `EURUSD`, `GBPUSD`, and `USDJPY`.
+- Added `tests/test_meta_labeling.py` and updated `docs/ARCHITECTURE.md` and `README.md`.
+
+**Next**
+- Review live meta-labeling vs. unfiltered benchmark results and decide whether to promote meta-filtered setups into `StrategySelector` or integrate trader journal mistake labels next.
+
 ## 2026-12-17: Structural ML features, EV thresholding, strictly-OOS evaluation, and multi-pair benchmark
 
 **Done**

@@ -238,3 +238,63 @@ class PrecomputedProbabilityStrategy(SignalStrategy):
             )
 
         return signals
+
+
+class MetaFilteredStrategy(SignalStrategy):
+    """Filter primary strategy signals using strictly-OOS meta-model probabilities."""
+
+    def __init__(
+        self,
+        primary_strategy: SignalStrategy,
+        oos_meta_predictions: pd.DataFrame,
+        *,
+        prob_threshold: float,
+        name: str | None = None,
+    ) -> None:
+        if not 0.0 < prob_threshold < 1.0:
+            raise ValueError("prob_threshold must be in (0.0, 1.0).")
+        self.primary_strategy = primary_strategy
+        self.prob_threshold = float(prob_threshold)
+        self.name = name or f"meta_{primary_strategy.name}"
+        self._meta_probs: dict[pd.Timestamp, float] = {
+            _utc_key(row["timestamp_utc"]): float(row["y_prob"])
+            for _, row in oos_meta_predictions.iterrows()
+            if not pd.isna(row["y_prob"])
+        }
+
+    def generate_signals(self, ohlcv: pd.DataFrame) -> list[Signal]:
+        """Generate primary signals that pass the out-of-sample meta quality gate."""
+        candidates = self.primary_strategy.generate_signals(ohlcv)
+        filtered: list[Signal] = []
+
+        for sig in candidates:
+            if sig.side is SignalSide.FLAT:
+                continue
+            meta_prob = self._meta_probs.get(_utc_key(sig.timestamp_utc))
+            if meta_prob is None or meta_prob < self.prob_threshold:
+                continue
+
+            updated_meta = dict(sig.metadata)
+            updated_meta["primary_confidence"] = sig.confidence
+            updated_meta["meta_probability"] = float(meta_prob)
+            updated_meta["oos"] = True
+
+            filtered.append(
+                Signal(
+                    timestamp_utc=sig.timestamp_utc,
+                    symbol=sig.symbol,
+                    timeframe=sig.timeframe,
+                    side=sig.side,
+                    confidence=float(np.clip(meta_prob, 0.0, 1.0)),
+                    strategy_name=self.name,
+                    stop_loss=sig.stop_loss,
+                    take_profit=sig.take_profit,
+                    rationale=(
+                        f"{sig.rationale} | Meta quality={meta_prob:.3f} "
+                        f">= {self.prob_threshold:.3f}."
+                    ),
+                    metadata=updated_meta,
+                )
+            )
+
+        return filtered
