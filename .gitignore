@@ -25,12 +25,14 @@ data/raw/*
 data/processed/*
 data/journal/*
 data/paper/*
+data/events/*
 models/*
 reports/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 !data/journal/.gitkeep
 !data/paper/.gitkeep
+!data/events/.gitkeep
 !models/.gitkeep
 !reports/.gitkeep
 

@@ -7,6 +7,12 @@ from mibot.journal.analytics import (
     enrich_journal_with_market_context,
     import_journal_files,
 )
+from mibot.journal.mistake_priors import (
+    MistakeRiskRule,
+    TraderMistakeProfile,
+    build_trader_mistake_profile,
+    format_mistake_profile,
+)
 from mibot.journal.schema import (
     JOURNAL_COLUMNS,
     MISTAKE_TAXONOMY,
@@ -31,8 +37,10 @@ __all__ = [
     "JournalAnalyticsReport",
     "JournalValidationResult",
     "MISTAKE_TAXONOMY",
+    "MistakeRiskRule",
     "MistakeSummaryRow",
     "REQUIRED_JOURNAL_FIELDS",
+    "TraderMistakeProfile",
     "VALID_ASSET_CLASSES",
     "VALID_DIRECTIONS",
     "VALID_EMOTION_STATES",
@@ -40,8 +48,10 @@ __all__ = [
     "VALID_SOURCE_TYPES",
     "ValidationIssue",
     "analyze_journal",
+    "build_trader_mistake_profile",
     "detect_rule_mistakes",
     "enrich_journal_with_market_context",
+    "format_mistake_profile",
     "import_journal_files",
     "load_journal_csv",
     "validate_journal",

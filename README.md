@@ -31,7 +31,7 @@ Modular Python foundation for multi-asset market data collection, data quality a
    ```powershell
    python run_backtest.py --data-file data\raw\forex\EURUSD_H1.csv --export-journal data\journal\baseline_eurusd_h1.csv
    ```
-   Optional flags include `--htf-file` (for zero-look-ahead D1 trend filtering), `--save-processed`, `--fast-ema`, `--slow-ema`, `--risk-pct`, `--spread-pips`, and `--slippage-pips`.
+   Optional flags include `--htf-file` (for zero-look-ahead D1 trend filtering), `--calendar-file` (economic news blackout filtering from `data/events/`), `--enable-risk-gate` (enforce `RiskManager` and regime limits in backtests), `--save-processed`, `--fast-ema`, `--slow-ema`, `--risk-pct`, `--spread-pips`, and `--slippage-pips`.
 
 5. **Analyze trader journal mistakes and market context**:
    ```powershell
@@ -47,7 +47,9 @@ Modular Python foundation for multi-asset market data collection, data quality a
    ```powershell
    python benchmark_pairs.py --output-json reports\multi_pair_benchmark.json
    python benchmark_meta.py --output-json reports\meta_benchmark.json
+   python benchmark_meta.py --pooled --output-json reports\meta_pooled_benchmark.json
    ```
+   (`benchmark_meta.py` also accepts `--model-type {auto,logistic,gbdt}`.)
 
 7. **Run signals-only paper trading replay and check live-pilot readiness**:
    ```powershell

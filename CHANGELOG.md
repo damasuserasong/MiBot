@@ -1,5 +1,17 @@
 # Change Log: AI Trading Model
 
+## 2026-12-17: Small-N & pooled meta-labeling, trader mistake risk profile, and backtest calendar/risk gate
+
+**Done**
+- Upgraded `src/mibot/ml/meta_label.py` and `src/mibot/ml/meta_cli.py` with `MetaLabelConfig.model_type` (`auto` selects standardized L2 `LogisticRegression` for `N < 150` and adaptive-leaf LightGBM/HGB for larger samples), shared fold evaluation helpers, and `train_pooled_meta_walk_forward()` (`PooledMetaWalkForwardResult`) pooling setups across pairs with strict UTC timestamp horizon purging (`--pooled`, `--model-type`).
+- Collected deeper live MetaQuotes-Demo MT5 history (`25,000` `H1` bars each for `EURUSD`, `GBPUSD`, `USDJPY`; `2,500` `D1` bars for `GBPUSD` and `USDJPY`; `5,000` `D1` bars for `EURUSD`) and validated all 6 Parquet datasets.
+- Added `src/mibot/journal/mistake_priors.py` (`MistakeRiskRule`, `TraderMistakeProfile`, `build_trader_mistake_profile`, `format_mistake_profile`) and wired it into `src/mibot/journal/cli.py` (`analyze_journal.py`) to derive empirical session, emotion, and counter-trend risk multipliers and condition blocks from historical journals.
+- Integrated `--calendar-file` and `--enable-risk-gate` into `src/mibot/backtest/cli.py` (`run_backtest.py`), added standalone `EconomicCalendar.check_blackout()` support in `src/mibot/backtest/engine.py`, created `data/events/.gitkeep`, and updated `.gitignore`.
+- Expanded `tests/test_meta_labeling.py`, added `tests/test_mistake_priors.py`, and updated `docs/ARCHITECTURE.md` and `README.md`.
+
+**Next**
+- Import real human trader journal CSVs into `data/journal/` alongside `data/events/` economic calendars and review pooled meta-labeling + mistake-profile behavior before promoting into `StrategySelector` / `PaperTradingEngine`.
+
 ## 2026-12-17: Meta-labeling trade-quality filter and live benchmark
 
 **Done**

@@ -161,6 +161,7 @@ Automated rule checks in `detect_rule_mistakes()` flag:
 - `import_journal_files()` merges multiple live, paper, and backtest journal CSVs while deduplicating `trade_id`.
 - `analyze_journal()` merges manual `mistake_tags` with deterministic rule flags from `detect_rule_mistakes()` to quantify clean vs. mistake-trade `avg_r`, `total_pnl`, `r_gap_clean_vs_mistake`, and breakdowns by mistake tag, session, and emotional state.
 - `enrich_journal_with_market_context()` joins each trade's `entry_time_utc` against strictly closed OHLCV bars (`timestamp_utc + duration(timeframe)`) per symbol via backward `merge_asof`.
+- `src/mibot/journal/mistake_priors.py` (`build_trader_mistake_profile`, `TraderMistakeProfile`, `MistakeRiskRule`, `format_mistake_profile`) converts validated and market-enriched journal outcomes into empirical session, emotional-state, and counter-trend risk multipliers (`1.0x`, `0.5x`, `0.0x`) and explicit condition blocks printed automatically by `analyze_journal.py`.
 
 ### 6.2 Causal ML Features, Triple-Barrier Labels & Purged Walk-Forward (`src/mibot/ml/`, `src/mibot/signals/ml_strategy.py`)
 - `build_ml_features()` produces 25 strictly causal features (`ML_FEATURE_COLUMNS`): multi-horizon returns, rolling log-return volatility, ATR percentage, ATR-normalized EMA spread, Wilder RSI-14, candle body/wick ratios, cyclical UTC hour encodings, forex session flags, Wilder `adx_14`, `volatility_ratio`, `structure_bias`, swing distances, and liquidity sweeps (`sweep_high`/`sweep_low`), plus optional `HTF_FEATURE_COLUMNS` (`htf_trend_regime`, `htf_return_1`).
@@ -168,7 +169,7 @@ Automated rule checks in `detect_rule_mistakes()` flag:
 - `build_triple_barrier_labels()` evaluates next-bar-open ATR barriers over `horizon_bars` with conservative SL-first tie-breaking and `NaN` masking on right-censored tail bars.
 - `generate_walk_forward_splits()` and `train_walk_forward()` enforce a `purge_gap` (default `horizon_bars`) between expanding training windows and out-of-sample test folds, using `LGBMClassifier` when `lightgbm` is installed or scikit-learn `HistGradientBoostingClassifier` out of the box.
 - `PrecomputedProbabilityStrategy` evaluates strictly out-of-sample walk-forward probabilities in `train_model.py` and `benchmark_pairs.py`, while `MLSignalStrategy` wraps a saved/loaded `TrainedSignalModel` for live/paper replay.
-- `build_meta_dataset()`, `train_meta_walk_forward()`, and `MetaFilteredStrategy` implement López de Prado's meta-labeling with strict bar-index purging (`max_train_bar_index + purge_bars < min_test_bar_index`) so primary strategies propose direction and the meta-model filters setup quality.
+- `build_meta_dataset()`, `train_meta_walk_forward()`, and `MetaFilteredStrategy` implement López de Prado's meta-labeling with strict bar-index purging (`max_train_bar_index + purge_bars < min_test_bar_index`) so primary strategies propose direction and the meta-model filters setup quality. `MetaLabelConfig.model_type` defaults to `"auto"` (selecting standardized L2 `LogisticRegression` when `N < 150` and adaptive-leaf LightGBM/HGB at larger sample sizes), while `train_pooled_meta_walk_forward()` (`PooledMetaWalkForwardResult`) pools setups chronologically across multiple currency pairs with strict UTC timestamp horizon purging.
 
 ## 7. Resilience, Governance & Overfitting Safeguards
 
@@ -177,7 +178,7 @@ Automated rule checks in `detect_rule_mistakes()` flag:
 - `classify_market_regime()` assigns each bar to one of six states (`strong_uptrend`, `strong_downtrend`, `sideways`, `high_volatility`, `low_liquidity`, `abnormal_activity`) with exposure scales (`0.0`, `0.5`, `1.0`).
 
 ### 7.2 Independent Risk Veto, Currency Exposure & News Blackouts (`src/mibot/risk/`, `src/mibot/events/`)
-- `EconomicCalendar` parses forex base/quote currencies (`parse_forex_currencies`) and enforces configurable pre/post announcement blackout windows around high-impact events.
+- `EconomicCalendar` parses forex base/quote currencies (`parse_forex_currencies`) and enforces configurable pre/post announcement blackout windows around high-impact events. Local event CSVs live under `data/events/`, and `run_backtest.py` supports `--calendar-file` alongside `--enable-risk-gate` (classifying `market_regime` and activating `RiskManager` inside `BacktestConfig`).
 - `decompose_currency_exposure()` aggregates net risk across individual currencies (e.g., catching overlapping USD exposure across long `EURUSD`, long `GBPUSD`, and short `USDJPY`).
 - `RiskManager.evaluate_signal()` exercises independent veto authority over rule and ML signals: enforcing kill switch, daily/weekly/drawdown caps, open-position limits, spread ceilings, minimum R:R, anti-martingale caps, regime blocks, news blackouts, and per-currency exposure limits.
 

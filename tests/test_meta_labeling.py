@@ -21,6 +21,7 @@ from mibot.ml import (
     build_meta_dataset,
     build_ml_features,
     train_meta_walk_forward,
+    train_pooled_meta_walk_forward,
 )
 from mibot.signals import (
     MetaFilteredStrategy,
@@ -166,6 +167,55 @@ class MetaLabelingTests(unittest.TestCase):
 
         report = run_backtest(featured, filtered, BacktestConfig())
         self.assertEqual(len(report.equity_curve), len(featured))
+
+    def test_train_meta_walk_forward_uses_logistic_l2_for_small_n(self) -> None:
+        raw = _make_wave_ohlcv(260)
+        primary = _PeriodicPrimaryStrategy(step=8)
+        cfg = MetaLabelConfig(
+            horizon_bars=12,
+            sl_atr_mult=1.2,
+            tp_atr_mult=2.0,
+            min_train_signals=15,
+            test_signals=6,
+            min_expected_r=0.05,
+            model_type="auto",
+        )
+        result = train_meta_walk_forward(raw, primary, cfg)
+        self.assertEqual(result.backend, "logistic_l2")
+        self.assertFalse(result.oos_meta_predictions.empty)
+        self.assertGreater(float(result.oos_meta_predictions["y_prob"].std(ddof=0)), 0.0)
+
+    def test_train_pooled_meta_walk_forward_cross_symbol(self) -> None:
+        eur = _make_wave_ohlcv(300)
+        gbp = _make_wave_ohlcv(300).copy()
+        gbp["symbol"] = "GBPUSD"
+        gbp["open"] = gbp["open"] + 0.15
+        gbp["high"] = gbp["high"] + 0.15
+        gbp["low"] = gbp["low"] + 0.15
+        gbp["close"] = gbp["close"] + 0.15
+
+        primary = _PeriodicPrimaryStrategy(step=8)
+        cfg = MetaLabelConfig(
+            horizon_bars=12,
+            sl_atr_mult=1.2,
+            tp_atr_mult=2.0,
+            min_train_signals=24,
+            test_signals=10,
+            purge_bars=12,
+            min_expected_r=0.05,
+            model_type="auto",
+        )
+        pooled = train_pooled_meta_walk_forward(
+            {"EURUSD": (eur, None), "GBPUSD": (gbp, None)},
+            primary,
+            cfg,
+        )
+        self.assertEqual(pooled.symbols, ("EURUSD", "GBPUSD"))
+        self.assertEqual(pooled.backend, "logistic_l2")
+        self.assertGreaterEqual(len(pooled.folds), 2)
+        self.assertIn("EURUSD", pooled.per_symbol_oos_predictions)
+        self.assertIn("GBPUSD", pooled.per_symbol_oos_predictions)
+        self.assertGreater(len(pooled.oos_meta_predictions), 0)
 
 
 if __name__ == "__main__":

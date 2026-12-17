@@ -20,7 +20,11 @@ from mibot.data.cleaning import (
     clean_ohlcv,
 )
 from mibot.data.storage import load_ohlcv, resolve_storage_formats
+from mibot.events.calendar import EconomicCalendar
+from mibot.intelligence.regime import classify_market_regime
+from mibot.intelligence.structure import detect_market_structure
 from mibot.journal.validator import validate_journal
+from mibot.risk.engine import RiskManager
 from mibot.signals.baseline import EMAATRTrendStrategy
 
 logger = logging.getLogger(__name__)
@@ -113,6 +117,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Also run 1.0x / 1.5x / 2.0x transaction-cost stress tests.",
     )
     parser.add_argument(
+        "--calendar-file",
+        type=Path,
+        default=None,
+        help="Optional economic calendar CSV file for news blackout filtering.",
+    )
+    parser.add_argument(
+        "--enable-risk-gate",
+        action="store_true",
+        help="Enforce independent RiskManager pre-trade risk limits and regime checks.",
+    )
+    parser.add_argument(
         "--save-processed",
         type=Path,
         default=None,
@@ -170,6 +185,16 @@ def run_cli(args: argparse.Namespace) -> int:
             featured_df.to_csv(target, index=False)
         print(f"Saved processed dataset: {target}")
 
+    if args.enable_risk_gate:
+        featured_df = classify_market_regime(detect_market_structure(featured_df))
+
+    calendar = (
+        EconomicCalendar.from_csv(args.calendar_file)
+        if args.calendar_file is not None
+        else None
+    )
+    risk_manager = RiskManager() if args.enable_risk_gate else None
+
     strategy = EMAATRTrendStrategy(
         fast_ema=args.fast_ema,
         slow_ema=args.slow_ema,
@@ -185,6 +210,8 @@ def run_cli(args: argparse.Namespace) -> int:
         slippage_pips=args.slippage_pips,
         commission_per_100k=args.commission_per_100k,
         n_trials=args.n_trials,
+        risk_manager=risk_manager,
+        calendar=calendar,
     )
     report = run_backtest(featured_df, strategy, bt_config)
     print(_format_backtest_summary(report))

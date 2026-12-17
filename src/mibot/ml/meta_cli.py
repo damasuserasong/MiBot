@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 import pandas as pd
+from sklearn.metrics import roc_auc_score
 
 from mibot.backtest.engine import BacktestConfig, run_backtest
 from mibot.data.cleaning import clean_ohlcv
@@ -17,7 +18,11 @@ from mibot.data.storage import load_ohlcv
 from mibot.intelligence.regime import classify_market_regime
 from mibot.intelligence.structure import detect_market_structure
 from mibot.ml.features import build_ml_features
-from mibot.ml.meta_label import MetaLabelConfig, train_meta_walk_forward
+from mibot.ml.meta_label import (
+    MetaLabelConfig,
+    train_meta_walk_forward,
+    train_pooled_meta_walk_forward,
+)
 from mibot.signals.baseline import EMAATRTrendStrategy
 from mibot.signals.mean_reversion import MeanReversionStrategy
 from mibot.signals.ml_strategy import MetaFilteredStrategy
@@ -48,16 +53,10 @@ def _summarize_bt(report: Any) -> dict[str, Any]:
     }
 
 
-def benchmark_meta_pair(
+def _load_pair_features(
+    data_dir: Path,
     symbol: str,
-    *,
-    data_dir: Path = Path("data/raw/forex"),
-    min_expected_r: float = 0.05,
-    commission_per_100k: float = 7.0,
-    spread_pips: float = 1.0,
-    slippage_pips: float = 0.2,
-) -> dict[str, Any]:
-    """Benchmark unfiltered vs. OOS meta-filtered trend and mean-reversion strategies."""
+) -> tuple[pd.DataFrame, pd.DataFrame | None]:
     h1_path = _resolve_pair_file(data_dir, symbol, "H1")
     if h1_path is None:
         raise FileNotFoundError(f"Missing H1 dataset for {symbol} under {data_dir}.")
@@ -65,23 +64,24 @@ def benchmark_meta_pair(
 
     h1_clean, _ = clean_ohlcv(load_ohlcv(h1_path))
     d1_clean = clean_ohlcv(load_ohlcv(d1_path))[0] if d1_path is not None else None
-
     featured = build_ml_features(h1_clean, htf_df=d1_clean)
     featured = classify_market_regime(detect_market_structure(featured))
+    return featured, d1_clean
 
-    bt_cfg = BacktestConfig(
-        spread_pips=spread_pips,
-        slippage_pips=slippage_pips,
-        commission_per_100k=commission_per_100k,
-    )
 
-    candidates = [
+def _build_candidates(
+    *,
+    use_htf: bool,
+    min_expected_r: float,
+    model_type: str,
+) -> list[tuple[str, Any, MetaLabelConfig]]:
+    return [
         (
             "ema_htf",
             EMAATRTrendStrategy(
                 sl_atr_mult=1.5,
                 tp_atr_mult=3.0,
-                use_htf_filter=d1_clean is not None,
+                use_htf_filter=use_htf,
             ),
             MetaLabelConfig(
                 horizon_bars=24,
@@ -90,6 +90,7 @@ def benchmark_meta_pair(
                 min_train_signals=18,
                 test_signals=8,
                 min_expected_r=min_expected_r,
+                model_type=model_type,
             ),
         ),
         (
@@ -106,9 +107,71 @@ def benchmark_meta_pair(
                 min_train_signals=20,
                 test_signals=10,
                 min_expected_r=min_expected_r,
+                model_type=model_type,
             ),
         ),
     ]
+
+
+def _evaluate_pair_oos_slice(
+    featured: pd.DataFrame,
+    strat: Any,
+    oos_preds: pd.DataFrame,
+    threshold: float,
+    bt_cfg: BacktestConfig,
+    *,
+    backend: str,
+    agg_auc: float,
+    pass_rate: float,
+) -> dict[str, Any]:
+    if oos_preds.empty:
+        return {
+            "status": "insufficient_signals",
+            "reason": "Zero out-of-sample meta predictions for this symbol.",
+        }
+    oos_start = pd.Timestamp(oos_preds["timestamp_utc"].min())
+    oos_df = featured.loc[featured["timestamp_utc"] >= oos_start].reset_index(drop=True)
+    unfiltered_rep = run_backtest(oos_df, strat, bt_cfg)
+    filtered_strat = MetaFilteredStrategy(
+        strat,
+        oos_preds,
+        prob_threshold=threshold,
+    )
+    filtered_rep = run_backtest(oos_df, filtered_strat, bt_cfg)
+    return {
+        "status": "ok",
+        "backend": backend,
+        "threshold": round(threshold, 3),
+        "oos_setups": int(len(oos_preds)),
+        "oos_roc_auc": round(float(agg_auc), 3) if not math.isnan(agg_auc) else None,
+        "pass_rate_pct": round(float(pass_rate) * 100.0, 1),
+        "unfiltered": _summarize_bt(unfiltered_rep),
+        "meta_filtered": _summarize_bt(filtered_rep),
+    }
+
+
+def benchmark_meta_pair(
+    symbol: str,
+    *,
+    data_dir: Path = Path("data/raw/forex"),
+    min_expected_r: float = 0.05,
+    commission_per_100k: float = 7.0,
+    spread_pips: float = 1.0,
+    slippage_pips: float = 0.2,
+    model_type: str = "auto",
+) -> dict[str, Any]:
+    """Benchmark unfiltered vs. OOS meta-filtered trend and mean-reversion strategies."""
+    featured, d1_clean = _load_pair_features(data_dir, symbol)
+    bt_cfg = BacktestConfig(
+        spread_pips=spread_pips,
+        slippage_pips=slippage_pips,
+        commission_per_100k=commission_per_100k,
+    )
+    candidates = _build_candidates(
+        use_htf=d1_clean is not None,
+        min_expected_r=min_expected_r,
+        model_type=model_type,
+    )
 
     pair_results: dict[str, Any] = {"symbol": symbol.upper(), "strategies": {}}
     for label, strat, meta_cfg in candidates:
@@ -126,34 +189,90 @@ def benchmark_meta_pair(
             }
             continue
 
-        oos_start = pd.Timestamp(meta_res.oos_meta_predictions["timestamp_utc"].min())
-        oos_df = featured.loc[featured["timestamp_utc"] >= oos_start].reset_index(
-            drop=True
-        )
-
-        unfiltered_rep = run_backtest(oos_df, strat, bt_cfg)
-        filtered_strat = MetaFilteredStrategy(
+        pair_results["strategies"][label] = _evaluate_pair_oos_slice(
+            featured,
             strat,
             meta_res.oos_meta_predictions,
-            prob_threshold=meta_cfg.effective_threshold,
+            meta_cfg.effective_threshold,
+            bt_cfg,
+            backend=meta_res.backend,
+            agg_auc=meta_res.aggregate_roc_auc,
+            pass_rate=meta_res.pass_rate,
         )
-        filtered_rep = run_backtest(oos_df, filtered_strat, bt_cfg)
-
-        pair_results["strategies"][label] = {
-            "status": "ok",
-            "threshold": round(meta_cfg.effective_threshold, 3),
-            "oos_setups": int(len(meta_res.oos_meta_predictions)),
-            "oos_roc_auc": (
-                round(float(meta_res.aggregate_roc_auc), 3)
-                if not math.isnan(meta_res.aggregate_roc_auc)
-                else None
-            ),
-            "pass_rate_pct": round(float(meta_res.pass_rate) * 100.0, 1),
-            "unfiltered": _summarize_bt(unfiltered_rep),
-            "meta_filtered": _summarize_bt(filtered_rep),
-        }
 
     return pair_results
+
+
+def benchmark_pooled_meta(
+    symbols: Sequence[str],
+    *,
+    data_dir: Path = Path("data/raw/forex"),
+    min_expected_r: float = 0.05,
+    commission_per_100k: float = 7.0,
+    spread_pips: float = 1.0,
+    slippage_pips: float = 0.2,
+    model_type: str = "auto",
+) -> list[dict[str, Any]]:
+    """Train pooled cross-pair meta-models and benchmark per-pair OOS impact."""
+    loaded: dict[str, tuple[pd.DataFrame, pd.DataFrame | None]] = {
+        sym.upper(): _load_pair_features(data_dir, sym) for sym in symbols
+    }
+    bt_cfg = BacktestConfig(
+        spread_pips=spread_pips,
+        slippage_pips=slippage_pips,
+        commission_per_100k=commission_per_100k,
+    )
+    use_htf = all(htf is not None for _, htf in loaded.values())
+    candidates = _build_candidates(
+        use_htf=use_htf,
+        min_expected_r=min_expected_r,
+        model_type=model_type,
+    )
+
+    per_symbol_out: dict[str, dict[str, Any]] = {
+        sym: {"symbol": sym, "mode": "pooled", "strategies": {}} for sym in loaded
+    }
+    for label, strat, meta_cfg in candidates:
+        try:
+            pooled_res = train_pooled_meta_walk_forward(loaded, strat, meta_cfg)
+        except ValueError as exc:
+            for sym in loaded:
+                per_symbol_out[sym]["strategies"][label] = {
+                    "status": "insufficient_signals",
+                    "reason": str(exc),
+                }
+            continue
+
+        for sym, (featured, _) in loaded.items():
+            sym_oos = pooled_res.per_symbol_oos_predictions.get(sym, pd.DataFrame())
+            sym_auc = float("nan")
+            if not sym_oos.empty and sym_oos["y_true"].nunique() >= 2:
+                sym_auc = float(roc_auc_score(sym_oos["y_true"], sym_oos["y_prob"]))
+            sym_pass = (
+                float((sym_oos["y_prob"] >= meta_cfg.effective_threshold).mean())
+                if not sym_oos.empty
+                else 0.0
+            )
+            entry = _evaluate_pair_oos_slice(
+                featured,
+                strat,
+                sym_oos,
+                meta_cfg.effective_threshold,
+                bt_cfg,
+                backend=pooled_res.backend,
+                agg_auc=sym_auc,
+                pass_rate=sym_pass,
+            )
+            if entry.get("status") == "ok":
+                entry["pooled_oos_roc_auc"] = (
+                    round(float(pooled_res.aggregate_roc_auc), 3)
+                    if not math.isnan(pooled_res.aggregate_roc_auc)
+                    else None
+                )
+                entry["pooled_oos_setups"] = int(len(pooled_res.oos_meta_predictions))
+            per_symbol_out[sym]["strategies"][label] = entry
+
+    return list(per_symbol_out.values())
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -170,6 +289,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--data-dir", type=Path, default=Path("data/raw/forex"))
     parser.add_argument("--min-expected-r", type=float, default=0.05)
     parser.add_argument("--commission-per-100k", type=float, default=7.0)
+    parser.add_argument(
+        "--model-type",
+        choices=("auto", "logistic", "gbdt"),
+        default="auto",
+        help="Meta estimator: auto (logistic_l2 if N<150 else GBDT), logistic, or gbdt.",
+    )
+    parser.add_argument(
+        "--pooled",
+        action="store_true",
+        help="Pool causal setups chronologically across all --symbols before walk-forward.",
+    )
     parser.add_argument("--output-json", type=Path, default=None)
     return parser
 
@@ -178,26 +308,43 @@ def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     args = build_parser().parse_args(list(argv) if argv is not None else None)
-    all_results: list[dict[str, Any]] = []
-
-    for sym in args.symbols:
-        res = benchmark_meta_pair(
-            sym,
+    if args.pooled:
+        all_results = benchmark_pooled_meta(
+            args.symbols,
             data_dir=args.data_dir,
             min_expected_r=args.min_expected_r,
             commission_per_100k=args.commission_per_100k,
+            model_type=args.model_type,
         )
-        all_results.append(res)
-        print(f"=== {res['symbol']} Meta-Labeling Benchmark ===")
+    else:
+        all_results = [
+            benchmark_meta_pair(
+                sym,
+                data_dir=args.data_dir,
+                min_expected_r=args.min_expected_r,
+                commission_per_100k=args.commission_per_100k,
+                model_type=args.model_type,
+            )
+            for sym in args.symbols
+        ]
+
+    for res in all_results:
+        mode_tag = " [POOLED]" if res.get("mode") == "pooled" else ""
+        print(f"=== {res['symbol']}{mode_tag} Meta-Labeling Benchmark ===")
         for label, entry in res["strategies"].items():
             if entry["status"] != "ok":
                 print(f"  {label:<16}: {entry['reason']}")
                 continue
             u = entry["unfiltered"]
             f = entry["meta_filtered"]
+            pooled_info = (
+                f", pool_auc={entry['pooled_oos_roc_auc']}"
+                if "pooled_oos_roc_auc" in entry
+                else ""
+            )
             print(
-                f"  {label:<16} (th={entry['threshold']:.3f}, auc={entry['oos_roc_auc']}, "
-                f"pass={entry['pass_rate_pct']}%)"
+                f"  {label:<16} ({entry['backend']}, th={entry['threshold']:.3f}, "
+                f"auc={entry['oos_roc_auc']}{pooled_info}, pass={entry['pass_rate_pct']}%)"
             )
             print(
                 f"    unfiltered    : trades={u['trades']:<4} wr={u['win_rate_pct']:5.1f}% "

@@ -15,6 +15,10 @@ from mibot.journal.analytics import (
     enrich_journal_with_market_context,
     import_journal_files,
 )
+from mibot.journal.mistake_priors import (
+    build_trader_mistake_profile,
+    format_mistake_profile,
+)
 from mibot.journal.validator import validate_journal
 
 logger = logging.getLogger(__name__)
@@ -115,6 +119,13 @@ def run_cli(args: argparse.Namespace) -> int:
         featured_df = add_baseline_features(clean_df)
         enriched_df = enrich_journal_with_market_context(journal_df, featured_df)
         print(f"Enriched {len(enriched_df)} trade rows with closed-bar market context.")
+
+    profile = build_trader_mistake_profile(
+        journal_df,
+        enriched_df=enriched_df if args.ohlcv_file is not None else None,
+        max_risk_pct=args.max_risk_pct,
+    )
+    print(format_mistake_profile(profile))
 
     if args.save_enriched is not None:
         target = Path(args.save_enriched)

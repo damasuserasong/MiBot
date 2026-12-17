@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Sequence
+import importlib.util
+import inspect
+from typing import Any, Sequence
 
 import numpy as np
 import pandas as pd
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.dummy import DummyClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, brier_score_loss, roc_auc_score
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
 
+from mibot.data.schema import TIMEFRAME_MINUTES
 from mibot.ml.features import (
     HTF_FEATURE_COLUMNS,
     ML_FEATURE_COLUMNS,
@@ -18,8 +27,6 @@ from mibot.ml.features import (
 from mibot.ml.trainer import (
     ModelConfig,
     TrainedSignalModel,
-    _build_estimator,
-    _fit_fold_estimator,
     _predict_positive_proba,
 )
 from mibot.signals.base import Signal, SignalSide, SignalStrategy
@@ -57,8 +64,11 @@ class MetaLabelConfig:
     random_state: int = 42
     prefer_lightgbm: bool = True
     calibrate_probabilities: bool = True
+    model_type: str = "auto"
 
     def __post_init__(self) -> None:
+        if self.model_type not in {"auto", "logistic", "gbdt"}:
+            raise ValueError("model_type must be 'auto', 'logistic', or 'gbdt'.")
         if self.horizon_bars <= 0:
             raise ValueError("horizon_bars must be positive.")
         if self.sl_atr_mult <= 0 or self.tp_atr_mult <= 0:
@@ -121,6 +131,316 @@ class MetaWalkForwardResult:
     filtered_win_rate: float
     pass_rate: float
     model: TrainedSignalModel
+
+
+@dataclass(frozen=True)
+class PooledMetaWalkForwardResult:
+    """Walk-forward meta-labeling evaluation pooled chronologically across pairs."""
+
+    primary_strategy_name: str
+    symbols: tuple[str, ...]
+    backend: str
+    feature_columns: tuple[str, ...]
+    config: MetaLabelConfig
+    folds: tuple[MetaFoldMetrics, ...]
+    oos_meta_predictions: pd.DataFrame
+    per_symbol_oos_predictions: dict[str, pd.DataFrame]
+    aggregate_roc_auc: float
+    aggregate_brier_score: float
+    base_win_rate: float
+    filtered_win_rate: float
+    pass_rate: float
+    model: TrainedSignalModel
+
+
+def _resolve_meta_backend(n_samples: int, config: MetaLabelConfig) -> str:
+    if config.model_type == "logistic" or (config.model_type == "auto" and n_samples < 150):
+        return "logistic_l2"
+    if config.prefer_lightgbm and importlib.util.find_spec("lightgbm") is not None:
+        return "lightgbm"
+    return "sklearn_hgb"
+
+
+def _build_meta_estimator(n_samples: int, config: MetaLabelConfig) -> tuple[Any, str]:
+    backend = _resolve_meta_backend(n_samples, config)
+    if backend == "logistic_l2":
+        lr_params = inspect.signature(LogisticRegression.__init__).parameters
+        reg_kwargs: dict[str, Any] = (
+            {"alpha": 4.0} if "alpha" in lr_params else {"C": 0.25}
+        )
+        est = Pipeline(
+            [
+                ("scaler", StandardScaler()),
+                (
+                    "clf",
+                    LogisticRegression(
+                        **reg_kwargs,
+                        max_iter=1000,
+                        random_state=config.random_state,
+                    ),
+                ),
+            ]
+        )
+        return est, "logistic_l2"
+
+    min_leaf = max(5, min(20, max(5, n_samples // 12)))
+    if backend == "lightgbm":
+        from lightgbm import LGBMClassifier
+
+        est = LGBMClassifier(
+            n_estimators=150,
+            learning_rate=0.05,
+            max_depth=4,
+            num_leaves=15,
+            min_child_samples=min_leaf,
+            subsample=0.8,
+            colsample_bytree=0.8,
+            random_state=config.random_state,
+            verbose=-1,
+        )
+        return est, "lightgbm"
+
+    est = HistGradientBoostingClassifier(
+        max_iter=150,
+        learning_rate=0.05,
+        max_depth=4,
+        min_samples_leaf=min_leaf,
+        random_state=config.random_state,
+    )
+    return est, "sklearn_hgb"
+
+
+def _fit_meta_estimator(
+    X_train: np.ndarray,
+    y_train: np.ndarray,
+    config: MetaLabelConfig,
+) -> tuple[Any, str]:
+    _, counts = np.unique(y_train, return_counts=True)
+    if len(counts) < 2:
+        dummy = DummyClassifier(strategy="prior")
+        dummy.fit(X_train, y_train)
+        return dummy, "dummy_prior"
+
+    est, backend = _build_meta_estimator(len(X_train), config)
+    min_class_count = int(np.min(counts))
+    if (
+        backend != "logistic_l2"
+        and config.calibrate_probabilities
+        and min_class_count >= 6
+    ):
+        n_splits = min(3, min_class_count)
+        calibrated = CalibratedClassifierCV(
+            estimator=est, method="sigmoid", cv=n_splits
+        )
+        calibrated.fit(X_train, y_train)
+        return calibrated, backend
+
+    est.fit(X_train, y_train)
+    return est, backend
+
+
+def _resolve_meta_features(
+    feature_columns: tuple[str, ...],
+    *,
+    use_htf: bool,
+) -> tuple[str, ...]:
+    resolved = tuple(feature_columns)
+    for extra in META_EXTRA_COLUMNS:
+        if extra not in resolved:
+            resolved = (*resolved, extra)
+    if use_htf:
+        for htf_col in (*HTF_FEATURE_COLUMNS, *META_HTF_EXTRA_COLUMNS):
+            if htf_col not in resolved:
+                resolved = (*resolved, htf_col)
+    return resolved
+
+
+def _prepare_labeled_meta(
+    ohlcv_df: pd.DataFrame,
+    primary_strategy: SignalStrategy,
+    cfg: MetaLabelConfig,
+    resolved_features: tuple[str, ...],
+    *,
+    htf_df: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    required_for_prep = (*ML_FEATURE_COLUMNS, "atr", "trend_regime", "structure_bias")
+    has_htf = htf_df is not None or "htf_trend_regime" in ohlcv_df.columns
+    has_base = all(col in ohlcv_df.columns for col in required_for_prep)
+    has_htf_cols = (not has_htf) or all(col in ohlcv_df.columns for col in HTF_FEATURE_COLUMNS)
+
+    if has_base and has_htf_cols:
+        featured = ohlcv_df.sort_values("timestamp_utc", kind="mergesort").reset_index(
+            drop=True
+        )
+    else:
+        featured = build_ml_features(ohlcv_df, htf_df=htf_df)
+
+    primary_signals = primary_strategy.generate_signals(featured)
+    meta_df = build_meta_dataset(
+        featured,
+        primary_signals,
+        horizon_bars=cfg.horizon_bars,
+        sl_atr_mult=cfg.sl_atr_mult,
+        tp_atr_mult=cfg.tp_atr_mult,
+    )
+    if meta_df.empty:
+        return meta_df
+
+    missing = [col for col in resolved_features if col not in meta_df.columns]
+    if missing:
+        raise ValueError(f"Meta dataset missing feature columns: {missing}.")
+
+    feature_frame = meta_df.loc[:, list(resolved_features)].astype("float64")
+    targets = pd.to_numeric(meta_df["meta_target"], errors="coerce")
+    valid_mask = feature_frame.notna().all(axis=1) & targets.notna()
+    return meta_df.loc[valid_mask].reset_index(drop=True)
+
+
+def _compute_meta_metrics(
+    y_true: np.ndarray,
+    y_prob: np.ndarray,
+    threshold: float,
+) -> tuple[float, float, float, float, float, float]:
+    y_pred = (y_prob >= threshold).astype("float64")
+    accuracy = float(accuracy_score(y_true, y_pred))
+    brier = float(brier_score_loss(y_true, np.clip(y_prob, 0.0, 1.0)))
+    auc = (
+        float(roc_auc_score(y_true, y_prob))
+        if len(np.unique(y_true)) >= 2
+        else float("nan")
+    )
+    base_wr = float(np.mean(y_true))
+    pass_mask = y_prob >= threshold
+    pass_rate = float(np.mean(pass_mask))
+    filt_wr = float(np.mean(y_true[pass_mask])) if np.any(pass_mask) else 0.0
+    return accuracy, auc, brier, base_wr, filt_wr, pass_rate
+
+
+def _evaluate_meta_folds(
+    labeled: pd.DataFrame,
+    resolved_features: tuple[str, ...],
+    cfg: MetaLabelConfig,
+    purge_ends: np.ndarray,
+    test_starts: np.ndarray,
+    *,
+    purge_error_context: str,
+) -> tuple[
+    tuple[MetaFoldMetrics, ...],
+    pd.DataFrame,
+    float,
+    float,
+    float,
+    float,
+    float,
+    TrainedSignalModel,
+    str,
+]:
+    X_all = labeled.loc[:, list(resolved_features)].to_numpy(dtype="float64")
+    y_all = labeled["meta_target"].to_numpy(dtype="float64")
+    bar_indices = labeled["bar_index"].to_numpy(dtype="int64")
+    threshold = cfg.effective_threshold
+
+    folds: list[MetaFoldMetrics] = []
+    oos_frames: list[pd.DataFrame] = []
+    fold_id = 1
+    test_start = cfg.min_train_signals
+
+    while test_start < len(labeled):
+        test_end = min(len(labeled), test_start + cfg.test_signals)
+        train_mask = purge_ends[:test_start] < test_starts[test_start]
+
+        if np.any(train_mask):
+            X_train = X_all[:test_start][train_mask]
+            y_train = y_all[:test_start][train_mask]
+            max_train_bar = int(np.max(bar_indices[:test_start][train_mask]))
+            min_test_bar = int(bar_indices[test_start])
+
+            X_test = X_all[test_start:test_end]
+            y_test = y_all[test_start:test_end]
+
+            est, _ = _fit_meta_estimator(X_train, y_train, cfg)
+            y_prob = _predict_positive_proba(est, X_test)
+            y_pred = (y_prob >= threshold).astype("float64")
+            acc, auc, brier, base_wr, filt_wr, pass_rate = _compute_meta_metrics(
+                y_test, y_prob, threshold
+            )
+
+            folds.append(
+                MetaFoldMetrics(
+                    fold_id=fold_id,
+                    train_signals=int(len(X_train)),
+                    test_signals=int(len(X_test)),
+                    max_train_bar_index=max_train_bar,
+                    min_test_bar_index=min_test_bar,
+                    accuracy=acc,
+                    roc_auc=auc,
+                    brier_score=brier,
+                    base_win_rate=base_wr,
+                    filtered_win_rate=filt_wr,
+                    pass_rate=pass_rate,
+                )
+            )
+            test_slice = labeled.iloc[test_start:test_end]
+            oos_frames.append(
+                pd.DataFrame(
+                    {
+                        "bar_index": test_slice["bar_index"].to_numpy(),
+                        "timestamp_utc": test_slice["timestamp_utc"].to_numpy(),
+                        "symbol": test_slice["symbol"].to_numpy(),
+                        "timeframe": test_slice["timeframe"].to_numpy(),
+                        "side": test_slice["side"].to_numpy(),
+                        "y_true": y_test,
+                        "y_prob": y_prob,
+                        "y_pred": y_pred,
+                        "fold_id": fold_id,
+                    }
+                )
+            )
+            fold_id += 1
+
+        test_start += cfg.test_signals
+
+    if not oos_frames:
+        raise ValueError(
+            f"{purge_error_context} left zero out-of-sample folds; "
+            "reduce min_train_signals or purge_bars."
+        )
+
+    oos_df = pd.concat(oos_frames, ignore_index=True)
+    y_oos_true = oos_df["y_true"].to_numpy(dtype="float64")
+    y_oos_prob = oos_df["y_prob"].to_numpy(dtype="float64")
+    _, agg_auc, agg_brier, base_wr_all, filt_wr_all, pass_rate_all = _compute_meta_metrics(
+        y_oos_true, y_oos_prob, threshold
+    )
+
+    final_est, resolved_backend = _fit_meta_estimator(X_all, y_all, cfg)
+    fit_cfg = ModelConfig(
+        horizon_bars=cfg.horizon_bars,
+        sl_atr_mult=cfg.sl_atr_mult,
+        tp_atr_mult=cfg.tp_atr_mult,
+        prob_threshold=threshold,
+        random_state=cfg.random_state,
+        prefer_lightgbm=cfg.prefer_lightgbm,
+        calibrate_probabilities=cfg.calibrate_probabilities,
+    )
+    model = TrainedSignalModel(
+        estimator=final_est,
+        feature_columns=resolved_features,
+        backend=resolved_backend,
+        config=fit_cfg,
+        model_name=f"meta_{resolved_backend}",
+    )
+    return (
+        tuple(folds),
+        oos_df,
+        agg_auc,
+        agg_brier,
+        base_wr_all,
+        filt_wr_all,
+        pass_rate_all,
+        model,
+        resolved_backend,
+    )
 
 
 def build_meta_dataset(
@@ -272,49 +592,20 @@ def train_meta_walk_forward(
         raise ValueError("Cannot train meta-model on an empty OHLCV DataFrame.")
 
     cfg = config or MetaLabelConfig()
-    resolved_features = tuple(feature_columns)
-    for extra in META_EXTRA_COLUMNS:
-        if extra not in resolved_features:
-            resolved_features = (*resolved_features, extra)
-
     use_htf = htf_df is not None or "htf_trend_regime" in ohlcv_df.columns
-    if use_htf:
-        for htf_col in (*HTF_FEATURE_COLUMNS, *META_HTF_EXTRA_COLUMNS):
-            if htf_col not in resolved_features:
-                resolved_features = (*resolved_features, htf_col)
+    resolved_features = _resolve_meta_features(feature_columns, use_htf=use_htf)
 
-    base_required = (*ML_FEATURE_COLUMNS, "atr", "trend_regime", "structure_bias")
-    if all(col in ohlcv_df.columns for col in base_required) and (
-        htf_df is None or all(c in ohlcv_df.columns for c in HTF_FEATURE_COLUMNS)
-    ):
-        featured = ohlcv_df.sort_values("timestamp_utc", kind="mergesort").reset_index(
-            drop=True
-        )
-    else:
-        featured = build_ml_features(ohlcv_df, htf_df=htf_df)
-
-    primary_signals = primary_strategy.generate_signals(featured)
-    meta_df = build_meta_dataset(
-        featured,
-        primary_signals,
-        horizon_bars=cfg.horizon_bars,
-        sl_atr_mult=cfg.sl_atr_mult,
-        tp_atr_mult=cfg.tp_atr_mult,
+    labeled = _prepare_labeled_meta(
+        ohlcv_df,
+        primary_strategy,
+        cfg,
+        resolved_features,
+        htf_df=htf_df,
     )
-    if meta_df.empty:
+    if labeled.empty:
         raise ValueError(
             f"Primary strategy {primary_strategy.name!r} emitted zero valid setups."
         )
-
-    feat_cols_only = [col for col in resolved_features if col in meta_df.columns]
-    if len(feat_cols_only) != len(resolved_features):
-        missing = [c for c in resolved_features if c not in meta_df.columns]
-        raise ValueError(f"Meta dataset missing feature columns: {missing}.")
-
-    feature_frame = meta_df.loc[:, list(resolved_features)].astype("float64")
-    targets = pd.to_numeric(meta_df["meta_target"], errors="coerce")
-    valid_mask = feature_frame.notna().all(axis=1) & targets.notna()
-    labeled = meta_df.loc[valid_mask].reset_index(drop=True)
 
     required_signals = cfg.min_train_signals + cfg.test_signals
     if len(labeled) < required_signals:
@@ -323,130 +614,147 @@ def train_meta_walk_forward(
             f"(got {len(labeled)} for {primary_strategy.name!r})."
         )
 
-    X_all = labeled.loc[:, list(resolved_features)].to_numpy(dtype="float64")
-    y_all = labeled["meta_target"].to_numpy(dtype="float64")
-    bar_indices = labeled["bar_index"].to_numpy(dtype="int64")
-
     purge_bars = cfg.purge_bars if cfg.purge_bars is not None else cfg.horizon_bars
-    threshold = cfg.effective_threshold
-    fit_cfg = ModelConfig(
-        horizon_bars=cfg.horizon_bars,
-        sl_atr_mult=cfg.sl_atr_mult,
-        tp_atr_mult=cfg.tp_atr_mult,
-        prob_threshold=threshold,
-        random_state=cfg.random_state,
-        prefer_lightgbm=cfg.prefer_lightgbm,
-        calibrate_probabilities=cfg.calibrate_probabilities,
+    bar_indices = labeled["bar_index"].to_numpy(dtype="int64")
+    (
+        folds,
+        oos_df,
+        agg_auc,
+        agg_brier,
+        base_wr_all,
+        filt_wr_all,
+        pass_rate_all,
+        model,
+        resolved_backend,
+    ) = _evaluate_meta_folds(
+        labeled,
+        resolved_features,
+        cfg,
+        purge_ends=bar_indices + purge_bars,
+        test_starts=bar_indices,
+        purge_error_context="Bar-index purge",
     )
-    _, primary_backend = _build_estimator(fit_cfg)
-
-    folds: list[MetaFoldMetrics] = []
-    oos_frames: list[pd.DataFrame] = []
-    fold_id = 1
-    test_start = cfg.min_train_signals
-
-    while test_start < len(labeled):
-        test_end = min(len(labeled), test_start + cfg.test_signals)
-        min_test_bar = int(bar_indices[test_start])
-        train_mask = (bar_indices[:test_start] + purge_bars) < min_test_bar
-
-        if np.any(train_mask):
-            X_train = X_all[:test_start][train_mask]
-            y_train = y_all[:test_start][train_mask]
-            max_train_bar = int(np.max(bar_indices[:test_start][train_mask]))
-
-            X_test = X_all[test_start:test_end]
-            y_test = y_all[test_start:test_end]
-
-            est, _ = _fit_fold_estimator(X_train, y_train, fit_cfg)
-            y_prob = _predict_positive_proba(est, X_test)
-            y_pred = (y_prob >= threshold).astype("float64")
-
-            acc = float(accuracy_score(y_test, y_pred))
-            brier = float(brier_score_loss(y_test, np.clip(y_prob, 0.0, 1.0)))
-            auc = (
-                float(roc_auc_score(y_test, y_prob))
-                if len(np.unique(y_test)) >= 2
-                else float("nan")
-            )
-            base_wr = float(np.mean(y_test))
-            pass_mask = y_prob >= threshold
-            pass_rate = float(np.mean(pass_mask))
-            filt_wr = float(np.mean(y_test[pass_mask])) if np.any(pass_mask) else 0.0
-
-            folds.append(
-                MetaFoldMetrics(
-                    fold_id=fold_id,
-                    train_signals=int(len(X_train)),
-                    test_signals=int(len(X_test)),
-                    max_train_bar_index=max_train_bar,
-                    min_test_bar_index=min_test_bar,
-                    accuracy=acc,
-                    roc_auc=auc,
-                    brier_score=brier,
-                    base_win_rate=base_wr,
-                    filtered_win_rate=filt_wr,
-                    pass_rate=pass_rate,
-                )
-            )
-            test_slice = labeled.iloc[test_start:test_end]
-            oos_frames.append(
-                pd.DataFrame(
-                    {
-                        "bar_index": test_slice["bar_index"].to_numpy(),
-                        "timestamp_utc": test_slice["timestamp_utc"].to_numpy(),
-                        "symbol": test_slice["symbol"].to_numpy(),
-                        "timeframe": test_slice["timeframe"].to_numpy(),
-                        "side": test_slice["side"].to_numpy(),
-                        "y_true": y_test,
-                        "y_prob": y_prob,
-                        "y_pred": y_pred,
-                        "fold_id": fold_id,
-                    }
-                )
-            )
-            fold_id += 1
-
-        test_start += cfg.test_signals
-
-    if not oos_frames:
-        raise ValueError(
-            "Bar-index purge left zero out-of-sample folds; reduce min_train_signals or purge_bars."
-        )
-
-    oos_df = pd.concat(oos_frames, ignore_index=True)
-    y_oos_true = oos_df["y_true"].to_numpy(dtype="float64")
-    y_oos_prob = oos_df["y_prob"].to_numpy(dtype="float64")
-    agg_auc = (
-        float(roc_auc_score(y_oos_true, y_oos_prob))
-        if len(np.unique(y_oos_true)) >= 2
-        else float("nan")
-    )
-    agg_brier = float(brier_score_loss(y_oos_true, np.clip(y_oos_prob, 0.0, 1.0)))
-    base_wr_all = float(np.mean(y_oos_true))
-    pass_all = y_oos_prob >= threshold
-    pass_rate_all = float(np.mean(pass_all))
-    filt_wr_all = float(np.mean(y_oos_true[pass_all])) if np.any(pass_all) else 0.0
-
-    final_est, final_backend = _fit_fold_estimator(X_all, y_all, fit_cfg)
-    resolved_backend = (
-        primary_backend if final_backend != "dummy_prior" else "dummy_prior"
-    )
-    model = TrainedSignalModel(
-        estimator=final_est,
-        feature_columns=resolved_features,
-        backend=resolved_backend,
-        config=fit_cfg,
-        model_name=f"meta_{resolved_backend}_{primary_strategy.name}",
-    )
+    model.model_name = f"meta_{resolved_backend}_{primary_strategy.name}"
 
     return MetaWalkForwardResult(
         primary_strategy_name=primary_strategy.name,
         backend=resolved_backend,
         feature_columns=resolved_features,
         config=cfg,
-        folds=tuple(folds),
+        folds=folds,
         oos_meta_predictions=oos_df,
+        aggregate_roc_auc=agg_auc,
+        aggregate_brier_score=agg_brier,
+        base_win_rate=base_wr_all,
+        filtered_win_rate=filt_wr_all,
+        pass_rate=pass_rate_all,
+        model=model,
+    )
+
+
+def train_pooled_meta_walk_forward(
+    pair_datasets: dict[str, tuple[pd.DataFrame, pd.DataFrame | None]],
+    primary_strategy: SignalStrategy,
+    config: MetaLabelConfig | None = None,
+    *,
+    feature_columns: tuple[str, ...] = ML_FEATURE_COLUMNS,
+) -> PooledMetaWalkForwardResult:
+    """Pool causal meta-setups across pairs with strict timestamp horizon purging."""
+    if not pair_datasets:
+        raise ValueError("Cannot train pooled meta-model with zero pair datasets.")
+
+    cfg = config or MetaLabelConfig()
+    use_htf = any(
+        htf_df is not None or "htf_trend_regime" in ohlcv_df.columns
+        for ohlcv_df, htf_df in pair_datasets.values()
+        if not ohlcv_df.empty
+    )
+    resolved_features = _resolve_meta_features(feature_columns, use_htf=use_htf)
+
+    pair_frames: list[pd.DataFrame] = []
+    contributing_symbols: list[str] = []
+    for raw_symbol, (ohlcv_df, htf_df) in pair_datasets.items():
+        if ohlcv_df.empty:
+            continue
+        labeled_pair = _prepare_labeled_meta(
+            ohlcv_df,
+            primary_strategy,
+            cfg,
+            resolved_features,
+            htf_df=htf_df,
+        )
+        if labeled_pair.empty:
+            continue
+        sym_upper = str(raw_symbol).upper()
+        labeled_pair["symbol"] = sym_upper
+        pair_frames.append(labeled_pair)
+        contributing_symbols.append(sym_upper)
+
+    if not pair_frames:
+        raise ValueError(
+            f"Primary strategy {primary_strategy.name!r} emitted zero valid pooled setups."
+        )
+
+    pooled = (
+        pd.concat(pair_frames, ignore_index=True)
+        .sort_values(["timestamp_utc", "symbol"], kind="mergesort")
+        .reset_index(drop=True)
+    )
+    required_signals = cfg.min_train_signals + cfg.test_signals
+    if len(pooled) < required_signals:
+        raise ValueError(
+            f"Need at least {required_signals} pooled labeled signals for meta walk-forward "
+            f"(got {len(pooled)} for {primary_strategy.name!r})."
+        )
+
+    purge_bars = cfg.purge_bars if cfg.purge_bars is not None else cfg.horizon_bars
+    tf_minutes = (
+        pooled["timeframe"]
+        .astype(str)
+        .str.upper()
+        .map(lambda tf: TIMEFRAME_MINUTES.get(tf, 60))
+        .astype("int64")
+    )
+    ts_utc = pd.to_datetime(pooled["timestamp_utc"], utc=True).dt.as_unit("ns").dt.tz_localize(None)
+    purge_deltas = pd.to_timedelta(tf_minutes * purge_bars, unit="m")
+    test_starts = ts_utc.to_numpy(dtype="datetime64[ns]")
+    purge_ends = (ts_utc + purge_deltas).to_numpy(dtype="datetime64[ns]")
+
+    (
+        folds,
+        oos_df,
+        agg_auc,
+        agg_brier,
+        base_wr_all,
+        filt_wr_all,
+        pass_rate_all,
+        model,
+        resolved_backend,
+    ) = _evaluate_meta_folds(
+        pooled,
+        resolved_features,
+        cfg,
+        purge_ends=purge_ends,
+        test_starts=test_starts,
+        purge_error_context="Timestamp horizon purge",
+    )
+    model.model_name = f"pooled_meta_{resolved_backend}_{primary_strategy.name}"
+
+    per_symbol_oos: dict[str, pd.DataFrame] = {}
+    for sym, grp in oos_df.groupby("symbol", sort=False):
+        per_symbol_oos[str(sym).upper()] = (
+            grp.sort_values("timestamp_utc", kind="mergesort").reset_index(drop=True)
+        )
+
+    return PooledMetaWalkForwardResult(
+        primary_strategy_name=primary_strategy.name,
+        symbols=tuple(contributing_symbols),
+        backend=resolved_backend,
+        feature_columns=resolved_features,
+        config=cfg,
+        folds=folds,
+        oos_meta_predictions=oos_df,
+        per_symbol_oos_predictions=per_symbol_oos,
         aggregate_roc_auc=agg_auc,
         aggregate_brier_score=agg_brier,
         base_win_rate=base_wr_all,

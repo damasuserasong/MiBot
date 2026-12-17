@@ -250,6 +250,11 @@ def run_backtest(
                     rejected_signals += 1
                 else:
                     effective_risk_pct = decision.approved_risk_pct
+            elif cfg.calendar is not None:
+                is_blackout, _ = cfg.calendar.check_blackout(symbol, ts)
+                if is_blackout:
+                    approved = False
+                    rejected_signals += 1
 
             if approved and sig.stop_loss is not None and sig.take_profit is not None:
                 direction = sig.side.value
