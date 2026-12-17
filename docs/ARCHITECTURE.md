@@ -1,0 +1,169 @@
+# MiBot Architecture Specification
+
+## 1. Guiding Principles
+
+1. **Signals-only first:** Strategies emit analytical `Signal` objects (`long`, `short`, `flat` with confidence, stop/target levels, and rationale) with zero automated order execution interfaces.
+2. **Forex first, multi-asset ready:** Initial collection targets `EURUSD`, `GBPUSD`, and `USDJPY` (`H1` and `D1`) via MetaTrader 5, while normalizing all market data into a shared canonical schema so crypto (`ccxt`) and equities adapters plug in without downstream rewrites.
+3. **Zero hardcoded secrets:** Broker terminal paths and credentials load exclusively from environment variables (`MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER`, `MT5_TERMINAL_PATH`) or an untracked `.env` file, and passwords are masked in object representations.
+4. **Parquet-first with safe CSV fallback:** Storage defaults to `auto`, writing Parquet when `pyarrow` or `fastparquet` is available and falling back to CSV with an explicit warning when no Parquet engine is installed.
+5. **Trader-mistake feedback loop:** Human live, paper, and backtested trades—including behavioral errors—are validated against a controlled schema and deterministic mistake rules before entering feature engineering or ML training.
+
+## 2. Repository Layout
+
+```text
+MiBot/
+├── collect_data.py              # Root CLI wrapper for MT5 collection & OHLCV audits
+├── run_backtest.py              # Root CLI wrapper for data cleaning & baseline backtests
+├── analyze_journal.py           # Root CLI wrapper for trader journal mistake analytics
+├── train_model.py               # Root CLI wrapper for purged walk-forward ML training
+├── trade_journal_template.csv   # Canonical 24-column CSV header for trader logs
+├── economic_calendar_template.csv # Canonical CSV header for macroeconomic news events
+├── pyproject.toml               # Package metadata, optional extras, pytest config
+├── requirements.txt             # Phase 1 dependency list
+├── .env.example                 # Environment variable template
+├── .gitignore                   # Ignores caches, .env, generated datasets, mlruns
+├── CHANGELOG.md                 # Project decision and milestone log
+├── README.md                    # Setup and quickstart guide
+├── docs/
+│   └── ARCHITECTURE.md          # System architecture and schemas
+├── data/
+│   ├── raw/                     # Raw canonical OHLCV by asset_class/SYMBOL_TF.*
+│   ├── processed/               # Cleaned features & aligned datasets
+│   └── journal/                 # Imported & validated trader journal files
+├── models/                      # Saved TrainedSignalModel bundles (model.joblib + metadata)
+├── src/mibot/
+│   ├── config.py                # Env loading, MT5Credentials, ProjectPaths, CollectionConfig
+│   ├── data/
+│   │   ├── schema.py            # Canonical OHLCV_COLUMNS, normalize_ohlcv, audit_ohlcv
+│   │   ├── cleaning.py          # clean_ohlcv, session tags, causal features, HTF alignment
+│   │   ├── storage.py           # Parquet/CSV format resolution, save_ohlcv, load_ohlcv
+│   │   ├── cli.py               # Argument parsing, dry-run, validation, collection runner
+│   │   └── collectors/
+│   │       ├── base.py          # MarketDataCollector ABC
+│   │       └── mt5.py           # MetaTrader 5 collector with injectable test client
+│   ├── journal/
+│   │   ├── schema.py            # JOURNAL_COLUMNS, vocabularies, template writer
+│   │   ├── validator.py         # CSV loader, schema/consistency checks, mistake rules
+│   │   ├── analytics.py         # Mistake-cost analytics & closed-bar market enrichment
+│   │   └── cli.py               # Journal analytics CLI
+│   ├── signals/
+│   │   ├── base.py              # SignalSide, Signal, SignalStrategy (no execution)
+│   │   ├── baseline.py          # EMAATRTrendStrategy rule-based crossover signals
+│   │   ├── mean_reversion.py    # MeanReversionStrategy for sideways regimes
+│   │   ├── ml_strategy.py       # MLSignalStrategy wrapping TrainedSignalModel
+│   │   └── selector.py          # Regime-aware StrategySelector & DecisionAuditRecord
+│   ├── intelligence/
+│   │   ├── structure.py         # Causal swing pivots, liquidity sweeps, Wilder ADX
+│   │   └── regime.py            # Six-state MarketRegime classifier
+│   ├── events/
+│   │   └── calendar.py          # EconomicCalendar & currency-aware news blackouts
+│   ├── risk/
+│   │   ├── exposure.py          # Forex currency exposure decomposition
+│   │   └── engine.py            # Independent RiskManager with hard veto authority
+│   ├── ml/
+│   │   ├── features.py          # 18 causal ML_FEATURE_COLUMNS & triple-barrier labeling
+│   │   ├── walk_forward.py      # Purged chronological train/test fold generator
+│   │   ├── trainer.py           # Calibrated LightGBM / HGB walk-forward trainer
+│   │   └── cli.py               # Walk-forward training & OOS comparison CLI
+│   └── backtest/
+│       ├── metrics.py           # Sortino, recovery factor, Deflated Sharpe Ratio (DSR)
+│       ├── engine.py            # Next-bar-open simulator, stress testing, journal bridge
+│       └── cli.py               # Backtest & cost-stress runner CLI
+└── tests/                       # Unit and CLI tests (unittest & pytest compatible)
+```
+
+## 3. Data Flow
+
+```mermaid
+flowchart LR
+    MT5["MT5Collector / Future Adapters"] --> Norm["normalize_ohlcv()"]
+    Norm --> Audit["audit_ohlcv() -> DataQualityReport"]
+    Audit --> Raw["data/raw/<asset_class>/<SYMBOL>_<TF>.parquet|csv"]
+    Raw --> Clean["clean_ohlcv() + add_baseline_features()"]
+    Clean --> HTF["align_higher_timeframe() (zero look-ahead)"]
+    HTF --> MLFeat["build_ml_features() + build_triple_barrier_labels()"]
+    MLFeat --> WF["train_walk_forward() (purged splits, LightGBM / HGB)"]
+    WF --> Strat["SignalStrategy (EMAATRTrendStrategy / MLSignalStrategy)"]
+    Strat --> Signals["Signal (long/short/flat, confidence)"]
+    Signals --> BT["run_backtest() (next-bar-open, spread+slippage)"]
+    BT --> JBridge["trades_to_journal_df()"]
+    JournalCSV["Trader Journal CSV"] --> JLoad["import_journal_files()"]
+    JBridge --> JVal["validate_journal() + analyze_journal()"]
+    JLoad --> JVal
+    Clean --> JEnrich["enrich_journal_with_market_context() (closed bars)"]
+    JVal --> JEnrich
+```
+
+## 4. Canonical Schemas
+
+### 4.1 OHLCV Market Data (`OHLCV_COLUMNS`)
+
+| Column | Type | Notes |
+|---|---|---|
+| `timestamp_utc` | UTC datetime | Sorted ascending, deduplicated |
+| `symbol` | string | Uppercase instrument symbol (e.g. `EURUSD`) |
+| `asset_class` | string | Lowercase (`forex`, `crypto`, `stocks`) |
+| `timeframe` | string | Uppercase (`M1`..`W1`, initially `H1`, `D1`) |
+| `source` | string | Collector identifier (e.g. `mt5`) |
+| `open`, `high`, `low`, `close` | float64 | Positive OHLC prices |
+| `volume`, `spread` | float64 | Non-negative volume (`tick_volume` fallback) and spread |
+
+`audit_ohlcv()` verifies non-empty rows, zero nulls, unique strictly monotonic timestamps, valid OHLC bounds (`high >= max(open, close)`, `low <= min(open, close)`), positive prices, and non-negative volumes. Weekend/holiday gaps (`gap_count`) are tracked as informational metrics without failing forex structural validation.
+
+### 4.2 Trader Journal (`JOURNAL_COLUMNS`) & Mistake Taxonomy
+
+`trade_journal_template.csv` defines 24 columns capturing trade provenance (`trade_id`, `source_type` in `{live, backtest, paper}`, `trader_id`), instrument context (`asset_class`, `symbol`, `timeframe`, `direction`, `setup_tag`), execution metrics (`entry_time_utc`, `exit_time_utc`, `entry_price`, `exit_price`, `stop_loss`, `take_profit`, `position_size`, `risk_pct`, `pnl_pips`, `pnl_amount`, `r_multiple`), and behavioral labels (`followed_plan`, `mistake_tags`, `emotion_state`, `session`, `notes`).
+
+Controlled `mistake_tags` values (semicolon-delimited): `none`, `early_exit`, `late_entry`, `moved_stop_loss`, `oversized_position`, `revenge_trade`, `fomo_entry`, `ignored_htf_bias`, `traded_high_impact_news`, `no_stop_loss`, `plan_violation`.
+
+Automated rule checks in `detect_rule_mistakes()` flag:
+- `no_stop_loss`: missing `stop_loss`
+- `oversized_position`: `risk_pct > max_risk_pct` (default `2.0%`)
+- `plan_violation`: `followed_plan == False`
+- `revenge_trade`: new entry by the same `trader_id` and `symbol` within 15 minutes after a losing trade exit
+
+## 5. Cleaning, Anti-Look-Ahead & Backtest Simulation
+
+### 5.1 Data Cleaning & Causal Features (`src/mibot/data/cleaning.py`)
+- `clean_ohlcv()` drops null/corrupt OHLC rows, removes duplicate timestamps, drops non-positive prices, and clips negative volume/spread to `0.0`, returning a `CleaningReport`.
+- `add_baseline_features()` adds UTC forex session labels (`asian`, `london`, `overlap`, `new_york`), returns, causal Wilder ATR, fast/slow EMAs, and `trend_regime` (`1`, `-1`, `0`).
+- `align_higher_timeframe()` shifts higher-timeframe timestamps forward by `duration(timeframe)` (`available_utc = timestamp_utc + duration`) before running backward `merge_asof`. A `D1` candle stamped `2026-12-14 00:00 UTC` therefore becomes visible to `H1` bars only from `2026-12-15 00:00 UTC` onward.
+
+### 5.2 Baseline Strategy & Conservative Backtester (`src/mibot/signals/baseline.py`, `src/mibot/backtest/engine.py`)
+- `EMAATRTrendStrategy` emits `Signal` recommendations on fast/slow EMA crossovers with ATR-scaled stop-loss and take-profit levels and optional session or HTF trend filters.
+- `run_backtest()` executes signals generated on bar `i` close at **bar `i + 1` open** (eliminating same-bar look-ahead), models half-spread and slippage on fills, sizes positions from fixed `risk_per_trade_pct`, and resolves simultaneous intrabar SL/TP hits conservatively in favor of **stop-loss**.
+- `trades_to_journal_df()` exports `BacktestTrade` records directly into the canonical 24-column Trader Journal schema so simulated trades flow into `validate_journal()` alongside live and paper trades.
+
+## 6. Journal Mistake Analytics & Purged Walk-Forward ML
+
+### 6.1 Trader Journal Analytics & Market Enrichment (`src/mibot/journal/analytics.py`)
+- `import_journal_files()` merges multiple live, paper, and backtest journal CSVs while deduplicating `trade_id`.
+- `analyze_journal()` merges manual `mistake_tags` with deterministic rule flags from `detect_rule_mistakes()` to quantify clean vs. mistake-trade `avg_r`, `total_pnl`, `r_gap_clean_vs_mistake`, and breakdowns by mistake tag, session, and emotional state.
+- `enrich_journal_with_market_context()` joins each trade's `entry_time_utc` against strictly closed OHLCV bars (`timestamp_utc + duration(timeframe)`) per symbol via backward `merge_asof`.
+
+### 6.2 Causal ML Features, Triple-Barrier Labels & Purged Walk-Forward (`src/mibot/ml/`, `src/mibot/signals/ml_strategy.py`)
+- `build_ml_features()` produces 18 strictly causal features (`ML_FEATURE_COLUMNS`): multi-horizon returns, rolling log-return volatility, ATR percentage, ATR-normalized EMA spread, Wilder RSI-14, candle body/wick ratios, cyclical UTC hour encodings, and forex session flags.
+- `build_triple_barrier_labels()` evaluates next-bar-open ATR barriers over `horizon_bars` with conservative SL-first tie-breaking and `NaN` masking on right-censored tail bars.
+- `generate_walk_forward_splits()` and `train_walk_forward()` enforce a `purge_gap` (default `horizon_bars`) between expanding training windows and out-of-sample test folds, using `LGBMClassifier` when `lightgbm` is installed or scikit-learn `HistGradientBoostingClassifier` out of the box.
+- `MLSignalStrategy` wraps a saved/loaded `TrainedSignalModel` under the signals-only `SignalStrategy` interface so ML signals are backtested identically alongside the `EMAATRTrendStrategy` baseline.
+
+## 7. Resilience, Governance & Overfitting Safeguards
+
+### 7.1 Market Structure & Regime Detection (`src/mibot/intelligence/`)
+- `detect_market_structure()` confirms swing highs/lows causally (`swing_window` bars after the pivot), tracks `structure_bias` (`+1` HH+HL, `-1` LH+LL, `0` neutral), liquidity sweeps (`sweep_high`, `sweep_low`), Wilder `adx_14`, and `volatility_ratio`.
+- `classify_market_regime()` assigns each bar to one of six states (`strong_uptrend`, `strong_downtrend`, `sideways`, `high_volatility`, `low_liquidity`, `abnormal_activity`) with exposure scales (`0.0`, `0.5`, `1.0`).
+
+### 7.2 Independent Risk Veto, Currency Exposure & News Blackouts (`src/mibot/risk/`, `src/mibot/events/`)
+- `EconomicCalendar` parses forex base/quote currencies (`parse_forex_currencies`) and enforces configurable pre/post announcement blackout windows around high-impact events.
+- `decompose_currency_exposure()` aggregates net risk across individual currencies (e.g., catching overlapping USD exposure across long `EURUSD`, long `GBPUSD`, and short `USDJPY`).
+- `RiskManager.evaluate_signal()` exercises independent veto authority over rule and ML signals: enforcing kill switch, daily/weekly/drawdown caps, open-position limits, spread ceilings, minimum R:R, anti-martingale caps, regime blocks, news blackouts, and per-currency exposure limits.
+
+### 7.3 Strategy Selector, Explainability & Backtest Stress Testing (`src/mibot/signals/selector.py`, `src/mibot/backtest/metrics.py`)
+- `StrategySelector` routes regimes to eligible strategies (`EMAATRTrendStrategy`, `MeanReversionStrategy`, `MLSignalStrategy`), enforces `NO_TRADE` during unsafe regimes, and logs `DecisionAuditRecord` JSONL trails.
+- `run_backtest()` reports gross vs. net PnL (including spread, slippage, and optional commission), `sortino_ratio`, `recovery_factor`, `deflated_sharpe_ratio`, and `rejected_signals`; `run_cost_stress_test()` re-evaluates performance under `1.0x`, `1.5x`, and `2.0x` costs, while `train_walk_forward()` calibrates classifier probabilities with Platt sigmoid scaling.
+
+## 8. Resolution of Initial `CHANGELOG.md` Gaps
+
+- **Missing files recreated:** `collect_data.py`, `trade_journal_template.csv`, and Git repository configuration are restored under a clean `src/mibot/` package.
+- **Parquet vs. CSV mismatch resolved:** Storage uses `auto` mode—writing Parquet when `pyarrow`/`fastparquet` is present and falling back to CSV cleanly otherwise.
+- **Testability without live MT5:** `MT5Collector` accepts an injectable `mt5_client` and lazy-loads `MetaTrader5`, allowing full offline verification of normalization, quality auditing, storage, journal rules, and CLI behavior.

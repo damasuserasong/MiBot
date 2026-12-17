@@ -1,0 +1,42 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Generated market datasets, local journal exports, and trained models
+data/raw/*
+data/processed/*
+data/journal/*
+models/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!data/journal/.gitkeep
+!models/.gitkeep
+
+# Experiment tracking and logs
+mlruns/
+mlartifacts/
+*.log
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mibot"
+version = "0.1.0"
+description = "AI Trading Model — multi-asset market data pipeline, trader journal analytics, and signals-only strategy framework."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pandas>=2.2",
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+parquet = ["pyarrow>=17.0"]
+mt5 = ["MetaTrader5>=5.0.45"]
+ml = [
+    "scikit-learn>=1.5",
+    "lightgbm>=4.5",
+    "mlflow>=2.16",
+]
+backtest = ["backtesting>=0.3.3"]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+all = [
+    "mibot[parquet,mt5,ml,backtest,dev]",
+]
+
+[project.scripts]
+mibot-collect = "mibot.data.cli:main"
+mibot-backtest = "mibot.backtest.cli:main"
+mibot-journal = "mibot.journal.cli:main"
+mibot-train = "mibot.ml.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

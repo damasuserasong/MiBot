@@ -1,0 +1,101 @@
+# Change Log: AI Trading Model
+
+## 2026-12-17: Market regime, risk veto engine, news filter, strategy selector, DSR & calibration
+
+**Done**
+- Added causal Market Structure & Regime Detection (`src/mibot/intelligence/structure.py`, `regime.py`) with delayed swing pivot confirmation, liquidity sweeps, Wilder ADX, volatility ratio, and 6-state `MarketRegime` classification.
+- Added Economic Event / News Blackout Engine (`src/mibot/events/calendar.py` and `economic_calendar_template.csv`) to block affected base/quote currency pairs around scheduled high-impact news.
+- Added Independent Risk Management & Currency Exposure Engine (`src/mibot/risk/exposure.py`, `engine.py`) with hard veto authority, net per-currency exposure caps, daily/weekly/drawdown limits, spread ceiling, minimum R:R check, anti-martingale invariant, and kill switch.
+- Added `MeanReversionStrategy` (`src/mibot/signals/mean_reversion.py`), regime-aware `StrategySelector` with explicit `NO_TRADE` support and JSONL `DecisionAuditRecord` logging (`src/mibot/signals/selector.py`).
+- Upgraded backtesting (`src/mibot/backtest/metrics.py`, `engine.py`, `cli.py`) with gross vs. net PnL, commission modeling, Sortino ratio, recovery factor, Bailey–López de Prado Deflated Sharpe Ratio (DSR), `RiskManager`/`EconomicCalendar` enforcement, and `run_cost_stress_test()`; added `CalibratedClassifierCV` sigmoid calibration in `src/mibot/ml/trainer.py`.
+- Added resilience unit tests (`tests/test_intelligence.py`, `tests/test_risk_and_events.py`, `tests/test_selector_and_stress.py`) and updated `docs/ARCHITECTURE.md`.
+
+**Next**
+- Pull live MT5 datasets (`EURUSD`, `GBPUSD`, `USDJPY` on `H1`/`D1`), populate `economic_calendar_template.csv` and `trade_journal_template.csv`, and evaluate regime-routed + risk-governed backtests and cost stress tests.
+- Build the Phase 5 monitoring dashboard, drift detector, and MT5 demo paper-trading runner.
+
+## 2026-12-17: Trader journal analytics and purged walk-forward ML pipeline
+
+**Done**
+- Added `src/mibot/journal/analytics.py`, `src/mibot/journal/cli.py`, and root `analyze_journal.py` for multi-file journal merging, clean-vs-mistake R/PnL attribution, and zero-look-ahead closed-bar market context enrichment.
+- Added `src/mibot/ml/features.py` with 18 causal ML features (`ML_FEATURE_COLUMNS`) and conservative next-bar-open triple-barrier labeling (`build_triple_barrier_labels`).
+- Added `src/mibot/ml/walk_forward.py`, `src/mibot/ml/trainer.py`, `src/mibot/ml/cli.py`, and root `train_model.py` supporting purged walk-forward validation, `LGBMClassifier` (when installed) with scikit-learn `HistGradientBoostingClassifier` fallback, `joblib` + JSON artifact persistence, optional MLflow logging, and head-to-head OOS backtest comparison.
+- Added `src/mibot/signals/ml_strategy.py` (`MLSignalStrategy`) implementing the signals-only `SignalStrategy` contract, updated `pyproject.toml` (`mibot-journal`, `mibot-train`), `.gitignore` (`models/`), `docs/ARCHITECTURE.md`, and `README.md`.
+
+**Next**
+- Collect historical MT5 bars (`EURUSD`, `GBPUSD`, `USDJPY` on `H1`/`D1`) and real trader journal logs to benchmark `MLSignalStrategy` against `EMAATRTrendStrategy` on real market data.
+- Build the Phase 5 reporting dashboard (Streamlit / FastAPI) and paper-trading runner.
+
+## 2026-12-17: Data cleaning, baseline strategy, and backtesting engine
+
+**Done**
+- Added `src/mibot/data/cleaning.py` (`clean_ohlcv`, `classify_forex_session`, `add_baseline_features`, and zero-look-ahead `align_higher_timeframe`).
+- Added `src/mibot/signals/baseline.py` (`EMAATRTrendStrategy`) emitting signals-only EMA crossover + ATR stop/target recommendations with optional session and higher-timeframe filters.
+- Added `src/mibot/backtest/engine.py`, `src/mibot/backtest/cli.py`, and root `run_backtest.py` with next-bar-open execution, spread/slippage modeling, conservative intrabar SL-before-TP tie-breaking, risk-percentage sizing, and `trades_to_journal_df` export into the Trader Journal schema.
+- Updated `pyproject.toml` (`mibot-backtest`), `docs/ARCHITECTURE.md`, `README.md`, and added unit/CLI tests for cleaning, anti-look-ahead alignment, baseline signals, and backtesting.
+
+**Next**
+- Collect historical MT5 OHLCV bars for `EURUSD`, `GBPUSD`, and `USDJPY` (`H1` and `D1`) and run baseline backtests across all three pairs.
+- Gather real trader journal entries in `data/journal/` and build mistake-driven feature engineering before LightGBM model training.
+
+## 2026-12-17: Recreated missing files and refined architecture
+
+**Done**
+- Recreated missing project artifacts (`collect_data.py`, `trade_journal_template.csv`, `.gitignore`, `.env.example`, `pyproject.toml`, `requirements.txt`) and initialized Git.
+- Refined project layout into a modular `src/mibot/` package with separate `config`, `data`, `journal`, and `signals` layers.
+- Implemented canonical multi-asset OHLCV normalization (`normalize_ohlcv`), structural quality checks (`audit_ohlcv`), and Parquet-first storage with CSV fallback (`save_ohlcv`, `load_ohlcv`).
+- Implemented pluggable `MarketDataCollector` and `MT5Collector` with environment-variable credentials and an offline-testable CLI (`--dry-run`, `--validate-file`).
+- Implemented trader journal schema validation and deterministic mistake rules (`no_stop_loss`, `oversized_position`, `plan_violation`, `revenge_trade`).
+- Added signals-only strategy contracts (`SignalSide`, `Signal`, `SignalStrategy`) with no execution interface, plus `README.md`, `docs/ARCHITECTURE.md`, and automated unit tests.
+
+**Next**
+- Install optional runtime packages (`pyarrow`, `MetaTrader5`, `lightgbm`, `backtesting`, `mlflow`, `pytest`) in the target environment and run `collect_data.py` against a live MT5 terminal.
+- Populate sample trades from `trade_journal_template.csv` and build the baseline strategy and backtesting module.
+
+## 2026-12-14: Proposed timeline (not yet agreed)
+
+| Period | Work |
+|---|---|
+| Dec 2026 | Data collection and cleaning |
+| Jan 2027 | Baseline strategy and backtesting |
+| Feb 2027 | Trader journal import and mistake rules |
+| Mar to mid-Apr 2027 | Model training and testing |
+| Late Apr 2027 | Dashboard |
+| May to Jul 2027 | Paper trading |
+| Aug 2027 | Go or no-go on small live trading |
+
+## 2026-12-14: Trader journal
+
+**Done**
+- Added requirement: learn from traders' live and backtested trades, including human errors.
+- Added `trade_journal_template.csv` for collecting them.
+
+**Next**
+- Gather sample trades, then build the importer and mistake checks.
+
+## 2026-12-14: Technology stack recommendation
+
+**Done**
+- Recommended stack: Python, MetaTrader 5, pandas/NumPy, Parquet, scikit-learn, LightGBM, backtesting.py, MLflow, Git, pytest.
+- For later: Streamlit, FastAPI, PostgreSQL/TimescaleDB, Docker, Windows VPS, ccxt.
+
+**Code changes**
+- None.
+
+## 2026-12-14: Forex data collector
+
+**Done**
+- Decided: forex first, crypto and stocks later.
+- Added `collect_data.py`: pulls EURUSD, GBPUSD and USDJPY (H1 and D1) from MetaTrader 5 into CSV.
+- Used a common column format so other markets can be added later.
+- Checked Python syntax only. Not yet run against MT5.
+
+**Next**
+- Run the collector, then check data quality and build the baseline strategy.
+
+## 2026-12-14: Project kickoff
+
+**Done**
+- Recommended a roadmap: data, baseline, model, backtest, paper trade, live.
+- Suggested stack: Python, pandas, LightGBM.
+- Recommended analysis and signals only at first, with no automated trading.

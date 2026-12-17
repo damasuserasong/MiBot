@@ -1,0 +1,55 @@
+# MiBot — AI Trading Model
+
+Modular Python foundation for multi-asset market data collection, data quality auditing, trader journal mistake analysis, and signals-only strategy research (forex first, no automated order execution).
+
+## Quickstart
+
+1. **Install dependencies** (in a virtual environment):
+   ```powershell
+   pip install -e ".[all]"
+   ```
+   Or install directly from `requirements.txt`:
+   ```powershell
+   pip install -r requirements.txt
+   ```
+   > Note: `MetaTrader5` requires Windows and a local MetaTrader 5 terminal. Offline validation, journal checks, and unit tests run without MT5 or `pyarrow`.
+
+2. **Configure environment variables** (optional if MT5 terminal is already logged in):
+   Copy `.env.example` to `.env` and fill in `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER`, and `MT5_TERMINAL_PATH` as needed. Never commit `.env`.
+
+3. **Preview or run data collection**:
+   ```powershell
+   python collect_data.py --dry-run
+   python collect_data.py --symbols EURUSD GBPUSD USDJPY --timeframes H1 D1 --bars 5000
+   ```
+   Validate an existing canonical CSV or Parquet file:
+   ```powershell
+   python collect_data.py --validate-file path\to\EURUSD_H1.csv
+   ```
+
+4. **Clean data and run the baseline backtest**:
+   ```powershell
+   python run_backtest.py --data-file data\raw\forex\EURUSD_H1.csv --export-journal data\journal\baseline_eurusd_h1.csv
+   ```
+   Optional flags include `--htf-file` (for zero-look-ahead D1 trend filtering), `--save-processed`, `--fast-ema`, `--slow-ema`, `--risk-pct`, `--spread-pips`, and `--slippage-pips`.
+
+5. **Analyze trader journal mistakes and market context**:
+   ```powershell
+   python analyze_journal.py --files data\journal\sample_trades.csv --ohlcv-file data\raw\forex\EURUSD_H1.csv
+   ```
+   Copy `trade_journal_template.csv` into `data/journal/` to log live, paper, or backtested trades using the 24-column canonical schema.
+
+6. **Train a purged walk-forward ML signal model and compare against baseline**:
+   ```powershell
+   python train_model.py --data-file data\raw\forex\EURUSD_H1.csv --output-dir models\eurusd_h1
+   ```
+
+7. **Run the test suite**:
+   ```powershell
+   python -m unittest discover -s tests -v
+   ```
+
+## Documentation
+
+- [Architecture Specification](docs/ARCHITECTURE.md)
+- [Project Change Log](CHANGELOG.md)

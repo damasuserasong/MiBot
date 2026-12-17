@@ -1,0 +1,1 @@
+trade_id,source_type,trader_id,asset_class,symbol,timeframe,direction,setup_tag,entry_time_utc,exit_time_utc,entry_price,exit_price,stop_loss,take_profit,position_size,risk_pct,pnl_pips,pnl_amount,r_multiple,followed_plan,mistake_tags,emotion_state,session,notes

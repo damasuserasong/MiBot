@@ -1,0 +1,18 @@
+# Core data & numeric stack
+pandas>=2.2
+numpy>=1.26
+
+# Columnar storage (recommended for Parquet output)
+pyarrow>=17.0
+
+# Broker market data (Windows x64 / MetaTrader 5 terminal required)
+MetaTrader5>=5.0.45
+
+# Phase 1 modeling, backtesting, and experiment tracking
+scikit-learn>=1.5
+lightgbm>=4.5
+backtesting>=0.3.3
+mlflow>=2.16
+
+# Testing
+pytest>=8.0
