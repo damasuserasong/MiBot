@@ -1,5 +1,15 @@
 # Change Log: AI Trading Model
 
+## 2026-12-17: Human oversight dashboard (HTML + Streamlit)
+
+**Done**
+- Added `src/mibot/dashboard/data.py` (`DashboardPayload`, `build_dashboard_payload`, `load_audit_jsonl`) aggregating paper state, equity curve points, operational health/drift status, currency exposure, regime distribution, journal mistake attribution, and recent `DecisionAuditRecord` logs.
+- Added `src/mibot/dashboard/html_renderer.py` (`render_dashboard_html`) producing a zero-dependency, HTML-escaped self-contained report with an inline SVG equity curve, regime/exposure bars, mistake-cost table, readiness checklist, and audit trail table.
+- Added optional Streamlit UI (`src/mibot/dashboard/app.py`), CLI (`src/mibot/dashboard/cli.py`, root `build_dashboard.py`, `mibot-dashboard` in `pyproject.toml`), `.gitignore` (`reports/`), `tests/test_dashboard.py`, and updated `docs/ARCHITECTURE.md` and `README.md`.
+
+**Next**
+- Connect MetaTrader 5 (`collect_data.py`), pull live historical data for `EURUSD`, `GBPUSD`, and `USDJPY` (`H1`/`D1`), and review end-to-end backtests, ML walk-forward results, paper trading, and the oversight dashboard on real market data.
+
 ## 2026-12-17: System health monitor, drift detector, readiness gate, and paper-trading runner
 
 **Done**

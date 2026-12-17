@@ -22,12 +22,13 @@ ml = [
     "mlflow>=2.16",
 ]
 backtest = ["backtesting>=0.3.3"]
+dashboard = ["streamlit>=1.38"]
 dev = [
     "pytest>=8.0",
     "ruff>=0.6",
 ]
 all = [
-    "mibot[parquet,mt5,ml,backtest,dev]",
+    "mibot[parquet,mt5,ml,backtest,dashboard,dev]",
 ]
 
 [project.scripts]
@@ -36,6 +37,7 @@ mibot-backtest = "mibot.backtest.cli:main"
 mibot-journal = "mibot.journal.cli:main"
 mibot-train = "mibot.ml.cli:main"
 mibot-paper = "mibot.paper.cli:main"
+mibot-dashboard = "mibot.dashboard.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

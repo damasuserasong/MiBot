@@ -49,7 +49,13 @@ Modular Python foundation for multi-asset market data collection, data quality a
    python run_paper.py --data-file data\raw\forex\EURUSD_H1.csv --state-file data\paper\state.json --audit-log data\paper\decisions.jsonl --export-journal data\paper\paper_trades.csv --check-readiness
    ```
 
-8. **Run the test suite**:
+8. **Generate the self-contained HTML oversight dashboard**:
+   ```powershell
+   python build_dashboard.py --state-file data\paper\state.json --audit-log data\paper\decisions.jsonl --journal-files data\paper\paper_trades.csv
+   ```
+   (Optional interactive mode if `streamlit` is installed: `streamlit run src/mibot/dashboard/app.py`.)
+
+9. **Run the test suite**:
    ```powershell
    python -m unittest discover -s tests -v
    ```

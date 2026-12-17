@@ -26,11 +26,13 @@ data/processed/*
 data/journal/*
 data/paper/*
 models/*
+reports/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 !data/journal/.gitkeep
 !data/paper/.gitkeep
 !models/.gitkeep
+!reports/.gitkeep
 
 # Experiment tracking and logs
 mlruns/

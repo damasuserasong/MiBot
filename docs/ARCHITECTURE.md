@@ -17,6 +17,7 @@ MiBot/
 ├── analyze_journal.py           # Root CLI wrapper for trader journal mistake analytics
 ├── train_model.py               # Root CLI wrapper for purged walk-forward ML training
 ├── run_paper.py                 # Root CLI wrapper for paper-trading replay & readiness gate
+├── build_dashboard.py           # Root CLI wrapper for self-contained HTML/JSON oversight reports
 ├── trade_journal_template.csv   # Canonical 24-column CSV header for trader logs
 ├── economic_calendar_template.csv # Canonical CSV header for macroeconomic news events
 ├── pyproject.toml               # Package metadata, optional extras, pytest config
@@ -33,6 +34,7 @@ MiBot/
 │   ├── journal/                 # Imported & validated trader journal files
 │   └── paper/                   # Persistent paper-trading state, audit logs & journals
 ├── models/                      # Saved TrainedSignalModel bundles (model.joblib + metadata)
+├── reports/                     # Generated HTML and JSON oversight dashboard reports
 ├── src/mibot/
 │   ├── config.py                # Env loading, MT5Credentials, ProjectPaths, CollectionConfig
 │   ├── data/
@@ -75,9 +77,14 @@ MiBot/
 │   │   ├── health.py            # SystemHealthMonitor, feed/heartbeat & kill-switch policy
 │   │   ├── drift.py             # Rolling expectancy, drawdown & slippage drift detector
 │   │   └── readiness.py         # Staged GO / NO-GO live-pilot promotion gate
-│   └── paper/
-│       ├── runner.py            # Persistent signals-only PaperTradingEngine
-│       └── cli.py               # Paper replay & readiness CLI
+│   ├── paper/
+│   │   ├── runner.py            # Persistent signals-only PaperTradingEngine
+│   │   └── cli.py               # Paper replay & readiness CLI
+│   └── dashboard/
+│       ├── data.py              # Shared DashboardPayload aggregator & JSONL reader
+│       ├── html_renderer.py     # Zero-dependency HTML5 + inline SVG report renderer
+│       ├── app.py               # Optional interactive Streamlit oversight UI
+│       └── cli.py               # Static HTML/JSON report CLI
 └── tests/                       # Unit and CLI tests (unittest & pytest compatible)
 ```
 
@@ -176,6 +183,10 @@ Automated rule checks in `detect_rule_mistakes()` flag:
 - `evaluate_performance_drift()` evaluates rolling expectancy, win rate, profit factor, drawdown, and slippage, scaling risk to `0.5x` (`WARNING`) or suspending new entries (`SUSPEND`, `0.0x`) on sustained degradation.
 - `evaluate_live_readiness()` enforces an explicit GO / NO-GO promotion checklist (minimum paper trades, expectancy, profit factor, max drawdown, Deflated Sharpe Ratio, 2× cost stress survival, and healthy operational/drift status).
 - `PaperTradingEngine` (`run_paper.py`) replays bars through regime classification, `StrategySelector`, `RiskManager`, and health/drift gates, persisting `PaperAccountState` JSON, JSONL `DecisionAuditRecord` logs, and `source_type="paper"` journal CSVs.
+
+### 7.5 Human Oversight Dashboard (`src/mibot/dashboard/`, `build_dashboard.py`)
+- `build_dashboard_payload()` aggregates `PaperAccountState` JSON, JSONL `DecisionAuditRecord` logs, trader/paper journals, currency exposure, drift status, and live-readiness results into a shared JSON-safe `DashboardPayload`.
+- `render_dashboard_html()` generates a zero-dependency, self-contained HTML5 oversight report (with inline SVG equity curve, regime bars, currency exposure gauges, mistake-cost table, and HTML-escaped decision audit trail). An optional Streamlit UI is available in `src/mibot/dashboard/app.py`.
 
 ## 8. Resolution of Initial `CHANGELOG.md` Gaps
 
