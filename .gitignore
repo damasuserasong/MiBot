@@ -24,10 +24,12 @@ env/
 data/raw/*
 data/processed/*
 data/journal/*
+data/paper/*
 models/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 !data/journal/.gitkeep
+!data/paper/.gitkeep
 !models/.gitkeep
 
 # Experiment tracking and logs

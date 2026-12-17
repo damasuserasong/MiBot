@@ -16,6 +16,7 @@ MiBot/
 ├── run_backtest.py              # Root CLI wrapper for data cleaning & baseline backtests
 ├── analyze_journal.py           # Root CLI wrapper for trader journal mistake analytics
 ├── train_model.py               # Root CLI wrapper for purged walk-forward ML training
+├── run_paper.py                 # Root CLI wrapper for paper-trading replay & readiness gate
 ├── trade_journal_template.csv   # Canonical 24-column CSV header for trader logs
 ├── economic_calendar_template.csv # Canonical CSV header for macroeconomic news events
 ├── pyproject.toml               # Package metadata, optional extras, pytest config
@@ -29,7 +30,8 @@ MiBot/
 ├── data/
 │   ├── raw/                     # Raw canonical OHLCV by asset_class/SYMBOL_TF.*
 │   ├── processed/               # Cleaned features & aligned datasets
-│   └── journal/                 # Imported & validated trader journal files
+│   ├── journal/                 # Imported & validated trader journal files
+│   └── paper/                   # Persistent paper-trading state, audit logs & journals
 ├── models/                      # Saved TrainedSignalModel bundles (model.joblib + metadata)
 ├── src/mibot/
 │   ├── config.py                # Env loading, MT5Credentials, ProjectPaths, CollectionConfig
@@ -69,6 +71,13 @@ MiBot/
 │       ├── metrics.py           # Sortino, recovery factor, Deflated Sharpe Ratio (DSR)
 │       ├── engine.py            # Next-bar-open simulator, stress testing, journal bridge
 │       └── cli.py               # Backtest & cost-stress runner CLI
+│   ├── monitoring/
+│   │   ├── health.py            # SystemHealthMonitor, feed/heartbeat & kill-switch policy
+│   │   ├── drift.py             # Rolling expectancy, drawdown & slippage drift detector
+│   │   └── readiness.py         # Staged GO / NO-GO live-pilot promotion gate
+│   └── paper/
+│       ├── runner.py            # Persistent signals-only PaperTradingEngine
+│       └── cli.py               # Paper replay & readiness CLI
 └── tests/                       # Unit and CLI tests (unittest & pytest compatible)
 ```
 
@@ -161,6 +170,12 @@ Automated rule checks in `detect_rule_mistakes()` flag:
 ### 7.3 Strategy Selector, Explainability & Backtest Stress Testing (`src/mibot/signals/selector.py`, `src/mibot/backtest/metrics.py`)
 - `StrategySelector` routes regimes to eligible strategies (`EMAATRTrendStrategy`, `MeanReversionStrategy`, `MLSignalStrategy`), enforces `NO_TRADE` during unsafe regimes, and logs `DecisionAuditRecord` JSONL trails.
 - `run_backtest()` reports gross vs. net PnL (including spread, slippage, and optional commission), `sortino_ratio`, `recovery_factor`, `deflated_sharpe_ratio`, and `rejected_signals`; `run_cost_stress_test()` re-evaluates performance under `1.0x`, `1.5x`, and `2.0x` costs, while `train_walk_forward()` calibrates classifier probabilities with Platt sigmoid scaling.
+
+### 7.4 Operational Health, Drift Monitoring, Readiness Gate & Paper Runner (`src/mibot/monitoring/`, `src/mibot/paper/`)
+- `evaluate_system_health()` monitors feed freshness, heartbeat age, broker connectivity, position reconciliation mismatches, and consecutive errors; critical failures trigger a safe kill switch (`halt_and_notify_operator`) that blocks new entries without blindly liquidating active positions.
+- `evaluate_performance_drift()` evaluates rolling expectancy, win rate, profit factor, drawdown, and slippage, scaling risk to `0.5x` (`WARNING`) or suspending new entries (`SUSPEND`, `0.0x`) on sustained degradation.
+- `evaluate_live_readiness()` enforces an explicit GO / NO-GO promotion checklist (minimum paper trades, expectancy, profit factor, max drawdown, Deflated Sharpe Ratio, 2× cost stress survival, and healthy operational/drift status).
+- `PaperTradingEngine` (`run_paper.py`) replays bars through regime classification, `StrategySelector`, `RiskManager`, and health/drift gates, persisting `PaperAccountState` JSON, JSONL `DecisionAuditRecord` logs, and `source_type="paper"` journal CSVs.
 
 ## 8. Resolution of Initial `CHANGELOG.md` Gaps
 

@@ -1,0 +1,229 @@
+"""Command-line interface for signals-only paper trading and readiness checks."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import math
+from pathlib import Path
+from typing import Sequence
+
+import numpy as np
+
+from mibot.backtest.engine import BacktestConfig, run_cost_stress_test
+from mibot.backtest.metrics import bars_per_year, deflated_sharpe_ratio
+from mibot.data.cleaning import clean_ohlcv
+from mibot.data.storage import load_ohlcv
+from mibot.events.calendar import EconomicCalendar
+from mibot.ml.trainer import TrainedSignalModel
+from mibot.monitoring.drift import evaluate_performance_drift
+from mibot.monitoring.readiness import evaluate_live_readiness
+from mibot.paper.runner import PaperAccountState, PaperSessionSummary, PaperTradingEngine
+from mibot.risk.engine import RiskLimits, RiskManager
+from mibot.signals.baseline import EMAATRTrendStrategy
+from mibot.signals.mean_reversion import MeanReversionStrategy
+from mibot.signals.ml_strategy import MLSignalStrategy
+from mibot.signals.selector import StrategySelector
+
+logger = logging.getLogger(__name__)
+
+
+def _format_summary(summary: PaperSessionSummary) -> str:
+    return "\n".join(
+        [
+            "Paper Trading Session Summary",
+            f"  Bars processed  : {summary.bars_processed}",
+            f"  Trades closed   : {summary.trades_closed} (open={summary.open_positions})",
+            f"  Equity          : {summary.initial_equity:,.2f} -> {summary.final_equity:,.2f} "
+            f"({summary.total_return_pct:+.2f}%)",
+            f"  Signals         : approved={summary.approved_signals}, vetoed={summary.vetoed_signals}",
+            f"  Health / Drift  : {summary.health_status.value} / {summary.drift_status.value}",
+        ]
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build the argument parser for paper trading replay."""
+    parser = argparse.ArgumentParser(
+        prog="run_paper.py",
+        description="Run regime-routed, risk-gated, health-monitored paper trading replay.",
+    )
+    parser.add_argument(
+        "--data-file",
+        type=Path,
+        required=True,
+        help="Path to canonical raw CSV or Parquet OHLCV dataset.",
+    )
+    parser.add_argument(
+        "--model-dir",
+        type=Path,
+        default=None,
+        help="Optional saved TrainedSignalModel directory to enable MLSignalStrategy.",
+    )
+    parser.add_argument(
+        "--calendar-file",
+        type=Path,
+        default=None,
+        help="Optional economic calendar CSV for news blackouts.",
+    )
+    parser.add_argument(
+        "--state-file",
+        type=Path,
+        default=None,
+        help="Optional JSON path to load/save persistent PaperAccountState.",
+    )
+    parser.add_argument(
+        "--audit-log",
+        type=Path,
+        default=None,
+        help="Optional JSONL path to write DecisionAuditRecord entries.",
+    )
+    parser.add_argument(
+        "--export-journal",
+        type=Path,
+        default=None,
+        help="Optional CSV path to export closed paper trades in canonical journal format.",
+    )
+    parser.add_argument("--initial-equity", type=float, default=10_000.0)
+    parser.add_argument("--risk-pct", type=float, default=1.0)
+    parser.add_argument("--spread-pips", type=float, default=1.0)
+    parser.add_argument("--slippage-pips", type=float, default=0.2)
+    parser.add_argument("--commission-per-100k", type=float, default=0.0)
+    parser.add_argument(
+        "--close-at-end",
+        action="store_true",
+        help="Close any open paper position on the final bar.",
+    )
+    parser.add_argument(
+        "--check-readiness",
+        action="store_true",
+        help="Evaluate staged GO / NO-GO live-pilot readiness after replay.",
+    )
+    return parser
+
+
+def run_cli(args: argparse.Namespace) -> int:
+    """Execute paper trading replay and optional readiness evaluation."""
+    raw_df = load_ohlcv(args.data_file)
+    cleaned_df, _ = clean_ohlcv(raw_df)
+
+    trend_strategy = EMAATRTrendStrategy()
+    range_strategy = MeanReversionStrategy()
+    ml_strategy = None
+    if args.model_dir is not None:
+        model = TrainedSignalModel.load(args.model_dir)
+        ml_strategy = MLSignalStrategy(model)
+
+    calendar = (
+        EconomicCalendar.from_csv(args.calendar_file)
+        if args.calendar_file is not None
+        else None
+    )
+    risk_manager = RiskManager(RiskLimits(max_risk_per_trade_pct=args.risk_pct))
+    selector = StrategySelector(
+        trend_strategy=trend_strategy,
+        range_strategy=range_strategy,
+        ml_strategy=ml_strategy,
+        risk_manager=risk_manager,
+        calendar=calendar,
+    )
+
+    if args.state_file is not None and Path(args.state_file).is_file():
+        state = PaperAccountState.load(args.state_file)
+    else:
+        state = PaperAccountState(
+            initial_equity=args.initial_equity,
+            equity=args.initial_equity,
+            peak_equity=args.initial_equity,
+        )
+
+    engine = PaperTradingEngine(
+        selector=selector,
+        state=state,
+        spread_pips=args.spread_pips,
+        slippage_pips=args.slippage_pips,
+        commission_per_100k=args.commission_per_100k,
+    )
+    summary = engine.run_replay(
+        cleaned_df,
+        close_at_end=args.close_at_end,
+        state_path=args.state_file,
+        audit_log_path=args.audit_log,
+        journal_export_path=args.export_journal,
+    )
+    print(_format_summary(summary))
+
+    if args.check_readiness:
+        trades_df = state.closed_trades_df()
+        drift = evaluate_performance_drift(
+            trades_df,
+            initial_equity=state.initial_equity,
+        )
+        stress_strat = ml_strategy if ml_strategy is not None else trend_strategy
+        stress = run_cost_stress_test(
+            cleaned_df,
+            stress_strat,
+            BacktestConfig(
+                initial_equity=state.initial_equity,
+                risk_per_trade_pct=args.risk_pct,
+                spread_pips=args.spread_pips,
+                slippage_pips=args.slippage_pips,
+                commission_per_100k=args.commission_per_100k,
+            ),
+            cost_multipliers=(2.0,),
+        )
+        stress_2x = stress[2.0]
+        timeframe = str(cleaned_df["timeframe"].iloc[0]).upper()
+        per_bar_sr = stress_2x.sharpe_ratio / math.sqrt(bars_per_year(timeframe))
+        dsr = deflated_sharpe_ratio(
+            per_bar_sr,
+            n_observations=max(0, len(cleaned_df) - 1),
+            n_trials=1,
+        )
+
+        if trades_df.empty:
+            paper_exp = 0.0
+            paper_pf = 0.0
+        else:
+            r_vals = trades_df["r_multiple"].astype("float64")
+            pnls = trades_df["pnl_amount"].astype("float64")
+            paper_exp = float(r_vals.mean())
+            gross_win = float(pnls.loc[pnls > 0.0].sum())
+            gross_loss = float(abs(pnls.loc[pnls <= 0.0].sum()))
+            if gross_loss > 0.0:
+                paper_pf = gross_win / gross_loss
+            elif gross_win > 0.0:
+                paper_pf = float("inf")
+            else:
+                paper_pf = 0.0
+
+        gate = evaluate_live_readiness(
+            paper_trades_count=len(trades_df),
+            paper_expectancy_r=paper_exp,
+            paper_profit_factor=paper_pf,
+            paper_max_drawdown_pct=drift.current_drawdown_pct,
+            drift_status=summary.drift_status,
+            health_status=summary.health_status,
+            deflated_sharpe=dsr,
+            stress_test_2x_net_pnl=stress_2x.net_pnl_amount,
+        )
+        verdict = "GO" if gate.go_for_pilot else "NO-GO"
+        print(f"Live Pilot Readiness: {verdict}")
+        for item in gate.passed_checks:
+            print(f"  [PASS] {item}")
+        for item in gate.failed_checks:
+            print(f"  [FAIL] {item}")
+
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entry point."""
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    parser = build_parser()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    try:
+        return run_cli(args)
+    except Exception as exc:
+        logger.error("%s", exc)
+        return 1

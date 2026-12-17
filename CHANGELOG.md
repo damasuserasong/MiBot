@@ -1,5 +1,18 @@
 # Change Log: AI Trading Model
 
+## 2026-12-17: System health monitor, drift detector, readiness gate, and paper-trading runner
+
+**Done**
+- Added `src/mibot/monitoring/health.py` (`evaluate_system_health`, `HealthStatus`, `SystemSnapshot`, `HealthConfig`) with feed/heartbeat checks and a safe kill-switch policy that halts new entries without blindly closing open positions.
+- Added `src/mibot/monitoring/drift.py` (`evaluate_performance_drift`, `DriftStatus`, `DriftThresholds`, `DriftReport`) tracking rolling win rate, expectancy (R), profit factor, drawdown, slippage, and per-symbol/session expectancy with `1.0x`/`0.5x`/`0.0x` risk scaling.
+- Added `src/mibot/monitoring/readiness.py` (`evaluate_live_readiness`, `ReadinessCriteria`, `ReadinessGateResult`) implementing an explicit GO / NO-GO checklist for staged live-pilot promotion.
+- Added `src/mibot/paper/runner.py`, `src/mibot/paper/cli.py`, and root `run_paper.py` (`mibot-paper` in `pyproject.toml`) combining regime classification, `StrategySelector`, `RiskManager`, and health/drift gates with persistent JSON state, JSONL `DecisionAuditRecord` logs, and `source_type="paper"` journal export.
+- Added `tests/test_monitoring.py` and `tests/test_paper_runner.py`, and updated `.gitignore`, `docs/ARCHITECTURE.md`, and `README.md`.
+
+**Next**
+- Build the Phase 5B oversight dashboard (Streamlit / FastAPI) to visualize regime states, decision audit logs, drift alerts, equity curves, and trader mistake costs.
+- Run live MT5 collection (`collect_data.py`) and evaluate paper-trading + readiness gates on real `EURUSD`, `GBPUSD`, and `USDJPY` data.
+
 ## 2026-12-17: Market regime, risk veto engine, news filter, strategy selector, DSR & calibration
 
 **Done**

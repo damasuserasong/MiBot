@@ -44,7 +44,12 @@ Modular Python foundation for multi-asset market data collection, data quality a
    python train_model.py --data-file data\raw\forex\EURUSD_H1.csv --output-dir models\eurusd_h1
    ```
 
-7. **Run the test suite**:
+7. **Run signals-only paper trading replay and check live-pilot readiness**:
+   ```powershell
+   python run_paper.py --data-file data\raw\forex\EURUSD_H1.csv --state-file data\paper\state.json --audit-log data\paper\decisions.jsonl --export-journal data\paper\paper_trades.csv --check-readiness
+   ```
+
+8. **Run the test suite**:
    ```powershell
    python -m unittest discover -s tests -v
    ```

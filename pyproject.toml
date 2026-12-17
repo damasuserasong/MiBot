@@ -35,6 +35,7 @@ mibot-collect = "mibot.data.cli:main"
 mibot-backtest = "mibot.backtest.cli:main"
 mibot-journal = "mibot.journal.cli:main"
 mibot-train = "mibot.ml.cli:main"
+mibot-paper = "mibot.paper.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
