@@ -1,5 +1,17 @@
 # Change Log: AI Trading Model
 
+## 2026-12-17: Multi-strategy expansion (Breakout & Momentum) and holdout benchmark
+
+**Done**
+- Added `VolatilityBreakoutStrategy` (`src/mibot/signals/breakout.py`) using strictly causal `shift(1)` Donchian channel breakouts gated by `volatility_ratio`, active trading sessions, and optional HTF alignment.
+- Added `MomentumPullbackStrategy` (`src/mibot/signals/momentum.py`) entering ADX-confirmed pullbacks resuming past fast EMA with structural bias, cooldown bars, and optional HTF filtering.
+- Exported both strategies in `src/mibot/signals/__init__.py` and wired optional `breakout_strategy` / `momentum_strategy` routing into `StrategySelector` and `PaperTradingEngine`.
+- Added 4-strategy evaluation + untouched 25% holdout + `2.0x` cost-stress benchmark (`src/mibot/backtest/strategy_benchmark.py`, root `benchmark_strategies.py`, `mibot-strategies` in `pyproject.toml`).
+- Added `tests/test_breakout_and_momentum.py` and updated `docs/ARCHITECTURE.md` and `README.md`.
+
+**Next**
+- Review live 25,000-bar eval vs. holdout results across `EURUSD`, `GBPUSD`, and `USDJPY`, refine primary parameters or promote surviving setups into `StrategySelector` / meta-labeling.
+
 ## 2026-12-17: Wire TraderMistakeProfile into RiskManager, StrategySelector, backtests, and paper trading
 
 **Done**

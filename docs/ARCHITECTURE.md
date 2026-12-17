@@ -150,8 +150,12 @@ Automated rule checks in `detect_rule_mistakes()` flag:
 - `add_baseline_features()` adds UTC forex session labels (`asian`, `london`, `overlap`, `new_york`), returns, causal Wilder ATR, fast/slow EMAs, and `trend_regime` (`1`, `-1`, `0`).
 - `align_higher_timeframe()` shifts higher-timeframe timestamps forward by `duration(timeframe)` (`available_utc = timestamp_utc + duration`) before running backward `merge_asof`. A `D1` candle stamped `2026-12-14 00:00 UTC` therefore becomes visible to `H1` bars only from `2026-12-15 00:00 UTC` onward.
 
-### 5.2 Baseline Strategy & Conservative Backtester (`src/mibot/signals/baseline.py`, `src/mibot/backtest/engine.py`)
-- `EMAATRTrendStrategy` emits `Signal` recommendations on fast/slow EMA crossovers with ATR-scaled stop-loss and take-profit levels and optional session or HTF trend filters.
+### 5.2 Multi-Strategy Library & Conservative Backtester (`src/mibot/signals/`, `src/mibot/backtest/`)
+- `EMAATRTrendStrategy` (`baseline.py`) emits `Signal` recommendations on fast/slow EMA crossovers with ATR-scaled stop-loss and take-profit levels and optional session or HTF trend filters.
+- `MeanReversionStrategy` (`mean_reversion.py`) fades RSI extremes strictly within sideways market regimes.
+- `VolatilityBreakoutStrategy` (`breakout.py`) breaks causal `shift(1)` N-bar Donchian highs/lows gated by `volatility_ratio`, active sessions, and optional HTF alignment.
+- `MomentumPullbackStrategy` (`momentum.py`) enters ADX-confirmed pullbacks resuming past the fast EMA with structural bias, bar cooldown, and optional HTF filtering.
+- `benchmark_strategies.py` (`mibot-strategies`) compares all 4 archetypes chronologically (`75%` eval / `25%` untouched holdout) with `n_trials=4` DSR penalties and `1.0x`/`1.5x`/`2.0x` cost stress.
 - `run_backtest()` executes signals generated on bar `i` close at **bar `i + 1` open** (eliminating same-bar look-ahead), models half-spread and slippage on fills, sizes positions from fixed `risk_per_trade_pct`, and resolves simultaneous intrabar SL/TP hits conservatively in favor of **stop-loss**.
 - `trades_to_journal_df()` exports `BacktestTrade` records directly into the canonical 24-column Trader Journal schema so simulated trades flow into `validate_journal()` alongside live and paper trades.
 
@@ -183,7 +187,7 @@ Automated rule checks in `detect_rule_mistakes()` flag:
 - `RiskManager.evaluate_signal()` exercises independent veto authority over rule and ML signals: enforcing kill switch, daily/weekly/drawdown caps, open-position limits, spread ceilings, minimum R:R, anti-martingale caps, regime blocks, news blackouts, `TraderMistakeProfile` session/emotion/counter-trend blocks and scaling (`1.0x`/`0.5x`/`0.0x`), and per-currency exposure limits.
 
 ### 7.3 Strategy Selector, Explainability & Backtest Stress Testing (`src/mibot/signals/selector.py`, `src/mibot/backtest/metrics.py`)
-- `StrategySelector` routes regimes to eligible strategies (`EMAATRTrendStrategy`, `MeanReversionStrategy`, `MLSignalStrategy`), enforces `NO_TRADE` during unsafe regimes, and logs `DecisionAuditRecord` JSONL trails.
+- `StrategySelector` routes regimes to eligible strategies (`VolatilityBreakoutStrategy` for `HIGH_VOLATILITY`, `MLSignalStrategy` or `MomentumPullbackStrategy` or `EMAATRTrendStrategy` for strong trends, `MeanReversionStrategy` for `SIDEWAYS`), enforces `NO_TRADE` during unsafe regimes, and logs `DecisionAuditRecord` JSONL trails.
 - `run_backtest()` reports gross vs. net PnL (including spread, slippage, and optional commission), `sortino_ratio`, `recovery_factor`, `deflated_sharpe_ratio`, and `rejected_signals`; `run_cost_stress_test()` re-evaluates performance under `1.0x`, `1.5x`, and `2.0x` costs, while `train_walk_forward()` calibrates classifier probabilities with Platt sigmoid scaling.
 
 ### 7.4 Operational Health, Drift Monitoring, Readiness Gate & Paper Runner (`src/mibot/monitoring/`, `src/mibot/paper/`)

@@ -56,12 +56,16 @@ class StrategySelector:
         *,
         trend_strategy: SignalStrategy | None = None,
         range_strategy: SignalStrategy | None = None,
+        breakout_strategy: SignalStrategy | None = None,
+        momentum_strategy: SignalStrategy | None = None,
         ml_strategy: SignalStrategy | None = None,
         risk_manager: RiskManager | None = None,
         calendar: EconomicCalendar | None = None,
     ) -> None:
         self.trend_strategy = trend_strategy
         self.range_strategy = range_strategy
+        self.breakout_strategy = breakout_strategy
+        self.momentum_strategy = momentum_strategy
         self.ml_strategy = ml_strategy
         self.risk_manager = risk_manager
         self.calendar = calendar
@@ -72,12 +76,10 @@ class StrategySelector:
             return None
         if regime is MarketRegime.SIDEWAYS:
             return self.range_strategy
-        if regime in (
-            MarketRegime.STRONG_UPTREND,
-            MarketRegime.STRONG_DOWNTREND,
-            MarketRegime.HIGH_VOLATILITY,
-        ):
-            return self.ml_strategy if self.ml_strategy is not None else self.trend_strategy
+        if regime is MarketRegime.HIGH_VOLATILITY:
+            return self.breakout_strategy or self.ml_strategy or self.trend_strategy
+        if regime in (MarketRegime.STRONG_UPTREND, MarketRegime.STRONG_DOWNTREND):
+            return self.ml_strategy or self.momentum_strategy or self.trend_strategy
         return None
 
     def evaluate_bar(

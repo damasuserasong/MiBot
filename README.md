@@ -45,11 +45,12 @@ Modular Python foundation for multi-asset market data collection, data quality a
    ```
    Run the multi-pair out-of-sample benchmark (`EURUSD`, `GBPUSD`, `USDJPY`):
    ```powershell
+   python benchmark_strategies.py --output-json reports\strategy_benchmark.json
    python benchmark_pairs.py --output-json reports\multi_pair_benchmark.json
    python benchmark_meta.py --output-json reports\meta_benchmark.json
    python benchmark_meta.py --pooled --output-json reports\meta_pooled_benchmark.json
    ```
-   (`benchmark_meta.py` also accepts `--model-type {auto,logistic,gbdt}`.)
+   (`benchmark_meta.py` also accepts `--model-type {auto,logistic,gbdt}`; `benchmark_strategies.py` evaluates Trend, Mean Reversion, Breakout, and Momentum with an untouched 25% holdout and `2.0x` cost stress.)
 
 7. **Run signals-only paper trading replay and check live-pilot readiness**:
    ```powershell

@@ -178,6 +178,8 @@ class PaperTradingEngine:
             for strat in (
                 self.selector.trend_strategy,
                 self.selector.range_strategy,
+                self.selector.breakout_strategy,
+                self.selector.momentum_strategy,
                 self.selector.ml_strategy,
             )
             if strat is not None
