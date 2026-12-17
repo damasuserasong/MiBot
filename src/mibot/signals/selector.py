@@ -38,11 +38,14 @@ class DecisionAuditRecord:
 def write_decision_audit_log(
     records: Sequence[DecisionAuditRecord],
     path: Path,
+    *,
+    append: bool = False,
 ) -> Path:
     """Write DecisionAuditRecord entries as newline-delimited JSON (.jsonl)."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open("w", encoding="utf-8") as handle:
+    mode = "a" if append else "w"
+    with target.open(mode, encoding="utf-8") as handle:
         for rec in records:
             handle.write(json.dumps(asdict(rec)) + "\n")
     return target

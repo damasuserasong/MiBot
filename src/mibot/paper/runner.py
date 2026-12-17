@@ -71,6 +71,7 @@ class PaperAccountState:
     closed_trades: list[dict[str, Any]] = field(default_factory=list)
     last_processed_bar_utc: str | None = None
     last_heartbeat_utc: str | None = None
+    last_processed_by_symbol: dict[str, str] = field(default_factory=dict)
 
     def save(self, path: Path) -> Path:
         """Persist paper account state to JSON."""
@@ -87,6 +88,7 @@ class PaperAccountState:
             "closed_trades": self.closed_trades,
             "last_processed_bar_utc": self.last_processed_bar_utc,
             "last_heartbeat_utc": self.last_heartbeat_utc,
+            "last_processed_by_symbol": dict(self.last_processed_by_symbol),
         }
         target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         return target
@@ -107,6 +109,7 @@ class PaperAccountState:
             closed_trades=list(data.get("closed_trades", [])),
             last_processed_bar_utc=data.get("last_processed_bar_utc"),
             last_heartbeat_utc=data.get("last_heartbeat_utc"),
+            last_processed_by_symbol=dict(data.get("last_processed_by_symbol", {})),
         )
 
     def closed_trades_df(self) -> pd.DataFrame:
@@ -161,11 +164,17 @@ class PaperTradingEngine:
         self.commission_per_100k = float(commission_per_100k)
         self.pip_size = pip_size
 
-    def _prepare_market_data(self, ohlcv_df: pd.DataFrame) -> pd.DataFrame:
+    def _prepare_market_data(
+        self,
+        ohlcv_df: pd.DataFrame,
+        *,
+        htf_df: pd.DataFrame | None = None,
+    ) -> pd.DataFrame:
         cleaned, _ = clean_ohlcv(ohlcv_df)
         if cleaned.empty:
             raise ValueError("Cannot run paper replay on empty OHLCV data.")
-        featured = build_ml_features(cleaned)
+        htf_clean = clean_ohlcv(htf_df)[0] if htf_df is not None else None
+        featured = build_ml_features(cleaned, htf_df=htf_clean)
         structured = detect_market_structure(featured)
         return classify_market_regime(structured)
 
@@ -198,18 +207,30 @@ class PaperTradingEngine:
         self,
         ohlcv_df: pd.DataFrame,
         *,
+        htf_df: pd.DataFrame | None = None,
         broker_connected: bool = True,
         manual_kill_switch: bool = False,
         close_at_end: bool = False,
         state_path: Path | None = None,
         audit_log_path: Path | None = None,
+        append_audit_log: bool = False,
         journal_export_path: Path | None = None,
     ) -> PaperSessionSummary:
         """Replay bars chronologically with next-bar-open fills and full safety gates."""
-        prepared = self._prepare_market_data(ohlcv_df)
-        if self.state.last_processed_bar_utc is not None:
-            cutoff = pd.Timestamp(self.state.last_processed_bar_utc)
-            prepared = prepared.loc[prepared["timestamp_utc"] > cutoff].reset_index(
+        prepared_full = self._prepare_market_data(ohlcv_df, htf_df=htf_df)
+        signals_by_ts = self._collect_candidate_signals(prepared_full)
+        symbol = str(prepared_full["symbol"].iloc[0]).upper()
+        timeframe = str(prepared_full["timeframe"].iloc[0]).upper()
+        asset_class = str(prepared_full["asset_class"].iloc[0]).lower()
+
+        cutoff_raw = self.state.last_processed_by_symbol.get(symbol)
+        if cutoff_raw is None and not self.state.last_processed_by_symbol:
+            cutoff_raw = self.state.last_processed_bar_utc
+
+        prepared = prepared_full
+        if cutoff_raw is not None:
+            cutoff = pd.Timestamp(cutoff_raw)
+            prepared = prepared_full.loc[prepared_full["timestamp_utc"] > cutoff].reset_index(
                 drop=True
             )
 
@@ -217,11 +238,7 @@ class PaperTradingEngine:
             health = evaluate_system_health(
                 SystemSnapshot(
                     now_utc=pd.Timestamp.now(tz="UTC"),
-                    last_bar_utc=(
-                        pd.Timestamp(self.state.last_processed_bar_utc)
-                        if self.state.last_processed_bar_utc
-                        else None
-                    ),
+                    last_bar_utc=pd.Timestamp(cutoff_raw) if cutoff_raw else None,
                     broker_connected=broker_connected,
                     manual_kill_switch=manual_kill_switch,
                 ),
@@ -249,11 +266,6 @@ class PaperTradingEngine:
                 drift_status=drift.status,
                 audit_records=(),
             )
-
-        signals_by_ts = self._collect_candidate_signals(prepared)
-        symbol = str(prepared["symbol"].iloc[0]).upper()
-        timeframe = str(prepared["timeframe"].iloc[0]).upper()
-        asset_class = str(prepared["asset_class"].iloc[0]).lower()
         pip_size = (
             self.pip_size if self.pip_size is not None else infer_pip_size(symbol)
         )
@@ -521,11 +533,16 @@ class PaperTradingEngine:
 
             self.state.last_processed_bar_utc = ts.isoformat()
             self.state.last_heartbeat_utc = ts.isoformat()
+            self.state.last_processed_by_symbol[symbol] = ts.isoformat()
 
         if state_path is not None:
             self.state.save(state_path)
         if audit_log_path is not None:
-            write_decision_audit_log(audit_records, audit_log_path)
+            write_decision_audit_log(
+                audit_records,
+                audit_log_path,
+                append=append_audit_log,
+            )
         if journal_export_path is not None:
             export_path = Path(journal_export_path)
             export_path.parent.mkdir(parents=True, exist_ok=True)

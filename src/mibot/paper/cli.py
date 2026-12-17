@@ -25,8 +25,11 @@ from mibot.monitoring.readiness import evaluate_live_readiness
 from mibot.paper.runner import PaperAccountState, PaperSessionSummary, PaperTradingEngine
 from mibot.risk.engine import RiskLimits, RiskManager
 from mibot.signals.baseline import EMAATRTrendStrategy
+from mibot.signals.breakout import VolatilityBreakoutStrategy
+from mibot.signals.liquidity_sweep import LiquiditySweepStrategy
 from mibot.signals.mean_reversion import MeanReversionStrategy
-from mibot.signals.ml_strategy import MLSignalStrategy
+from mibot.signals.ml_strategy import MLSignalStrategy, TrainedMetaFilterStrategy
+from mibot.signals.momentum import MomentumPullbackStrategy
 from mibot.signals.selector import StrategySelector
 
 logger = logging.getLogger(__name__)
@@ -59,10 +62,37 @@ def build_parser() -> argparse.ArgumentParser:
         help="Path to canonical raw CSV or Parquet OHLCV dataset.",
     )
     parser.add_argument(
+        "--htf-file",
+        type=Path,
+        default=None,
+        help="Optional higher-timeframe OHLCV file (e.g., D1) for trend alignment.",
+    )
+    parser.add_argument(
         "--model-dir",
         type=Path,
         default=None,
         help="Optional saved TrainedSignalModel directory to enable MLSignalStrategy.",
+    )
+    parser.add_argument(
+        "--meta-model-dir",
+        type=Path,
+        default=None,
+        help="Optional saved meta-labeling model directory to filter primary strategies.",
+    )
+    parser.add_argument(
+        "--enable-breakout",
+        action="store_true",
+        help="Enable VolatilityBreakoutStrategy for HIGH_VOLATILITY regimes.",
+    )
+    parser.add_argument(
+        "--enable-momentum",
+        action="store_true",
+        help="Enable MomentumPullbackStrategy for strong trends.",
+    )
+    parser.add_argument(
+        "--enable-liquidity-sweep",
+        action="store_true",
+        help="Enable LiquiditySweepStrategy alongside HTF trend alignment.",
     )
     parser.add_argument(
         "--calendar-file",
@@ -117,9 +147,41 @@ def run_cli(args: argparse.Namespace) -> int:
     """Execute paper trading replay and optional readiness evaluation."""
     raw_df = load_ohlcv(args.data_file)
     cleaned_df, _ = clean_ohlcv(raw_df)
+    htf_clean = (
+        clean_ohlcv(load_ohlcv(args.htf_file))[0]
+        if args.htf_file is not None
+        else None
+    )
+    use_htf = htf_clean is not None
 
-    trend_strategy = EMAATRTrendStrategy()
+    trend_strategy = (
+        LiquiditySweepStrategy(use_htf_filter=use_htf)
+        if args.enable_liquidity_sweep
+        else EMAATRTrendStrategy(use_htf_filter=use_htf)
+    )
     range_strategy = MeanReversionStrategy()
+    breakout_strategy = (
+        VolatilityBreakoutStrategy(
+            allowed_sessions=("london", "overlap", "new_york"),
+            use_htf_filter=use_htf,
+        )
+        if args.enable_breakout
+        else None
+    )
+    momentum_strategy = (
+        MomentumPullbackStrategy(
+            allowed_sessions=("london", "overlap", "new_york"),
+            use_htf_filter=use_htf,
+        )
+        if args.enable_momentum
+        else None
+    )
+
+    if args.meta_model_dir is not None:
+        meta_model = TrainedSignalModel.load(args.meta_model_dir)
+        trend_strategy = TrainedMetaFilterStrategy(trend_strategy, meta_model)
+        range_strategy = TrainedMetaFilterStrategy(range_strategy, meta_model)
+
     ml_strategy = None
     if args.model_dir is not None:
         model = TrainedSignalModel.load(args.model_dir)
@@ -146,6 +208,8 @@ def run_cli(args: argparse.Namespace) -> int:
     selector = StrategySelector(
         trend_strategy=trend_strategy,
         range_strategy=range_strategy,
+        breakout_strategy=breakout_strategy,
+        momentum_strategy=momentum_strategy,
         ml_strategy=ml_strategy,
         risk_manager=risk_manager,
         calendar=calendar,
@@ -169,6 +233,7 @@ def run_cli(args: argparse.Namespace) -> int:
     )
     summary = engine.run_replay(
         cleaned_df,
+        htf_df=htf_clean,
         close_at_end=args.close_at_end,
         state_path=args.state_file,
         audit_log_path=args.audit_log,
@@ -196,6 +261,7 @@ def run_cli(args: argparse.Namespace) -> int:
         )
         stress_summary = stress_engine.run_replay(
             cleaned_df,
+            htf_df=htf_clean,
             close_at_end=args.close_at_end,
         )
         stress_2x_net_pnl = stress_summary.final_equity - stress_summary.initial_equity

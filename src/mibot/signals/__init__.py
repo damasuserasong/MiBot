@@ -10,6 +10,7 @@ from mibot.signals.ml_strategy import (
     MLSignalStrategy,
     MetaFilteredStrategy,
     PrecomputedProbabilityStrategy,
+    TrainedMetaFilterStrategy,
 )
 from mibot.signals.selector import (
     DecisionAuditRecord,
@@ -30,6 +31,7 @@ __all__ = [
     "SignalSide",
     "SignalStrategy",
     "StrategySelector",
+    "TrainedMetaFilterStrategy",
     "VolatilityBreakoutStrategy",
     "write_decision_audit_log",
 ]

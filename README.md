@@ -52,13 +52,18 @@ Modular Python foundation for multi-asset market data collection, data quality a
    python benchmark_meta.py --pooled --output-json reports\meta_pooled_benchmark.json
    python benchmark_meta.py --timeframe H4 --pooled --output-json reports\meta_pooled_h4.json
    ```
-   (`benchmark_meta.py` accepts `--model-type {auto,logistic,gbdt}` and `--timeframe`; `benchmark_strategies.py` evaluates Trend, Mean Reversion, Breakout, Momentum, and Liquidity Sweep with an untouched 25% holdout and `2.0x` cost stress.)
+   (`benchmark_meta.py` accepts `--model-type {auto,logistic,gbdt}`, `--timeframe`, and `--save-model-dir`; `benchmark_strategies.py` evaluates Trend, Mean Reversion, Breakout, Momentum, and Liquidity Sweep with an untouched 25% holdout and `2.0x` cost stress.)
+   Run the shared-equity multi-pair portfolio backtest & CSCV PBO audit:
+   ```powershell
+   python run_portfolio_backtest.py --timeframe H4 --strategy h4_mixed --output-json reports\portfolio_h4_mixed.json
+   ```
 
-7. **Run signals-only paper trading replay and check live-pilot readiness**:
+7. **Run signals-only paper trading replay, live MT5 closed-bar polling, and check live-pilot readiness**:
    ```powershell
    python run_paper.py --data-file data\raw\forex\EURUSD_H1.csv --state-file data\paper\state.json --audit-log data\paper\decisions.jsonl --export-journal data\paper\paper_trades.csv --check-readiness
+   python run_live_paper.py --once --timeframe H4 --symbols EURUSD GBPUSD USDJPY --enable-breakout
    ```
-   Optional flags include `--model-dir`, `--calendar-file`, and `--journal-files` (to apply prior trader mistake scaling/blocking in `RiskManager`).
+   Optional flags include `--htf-file`, `--model-dir`, `--meta-model-dir`, `--enable-breakout`, `--enable-momentum`, `--enable-liquidity-sweep`, `--calendar-file`, and `--journal-files`.
 
 8. **Generate the self-contained HTML oversight dashboard**:
    ```powershell

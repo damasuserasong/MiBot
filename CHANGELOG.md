@@ -1,5 +1,18 @@
 # Change Log: AI Trading Model
 
+## 2026-12-17: Portfolio backtester, CSCV PBO, live MT5 paper polling, dry-run execution gateway, and governance alerts
+
+**Done**
+- Added `TrainedMetaFilterStrategy` (`src/mibot/signals/ml_strategy.py`), `--save-model-dir` in `benchmark_meta.py`, and `--htf-file` / `--enable-breakout` / `--enable-momentum` / `--enable-liquidity-sweep` / `--meta-model-dir` in `run_paper.py`.
+- Built shared-equity multi-pair portfolio backtesting (`src/mibot/backtest/portfolio.py`, `portfolio_cli.py`, root `run_portfolio_backtest.py`, `mibot-portfolio`) enforcing cross-pair `decompose_currency_exposure()` limits, plus CSCV Probability of Backtest Overfitting (`src/mibot/backtest/pbo.py`).
+- Added live MT5 closed-bar polling runner (`src/mibot/paper/live_mt5.py`, root `run_live_paper.py`, `mibot-live-paper`) and per-symbol idempotent tracking (`PaperAccountState.last_processed_by_symbol`).
+- Implemented approval-gated, dry-run-default `MT5ExecutionEngine` (`src/mibot/execution/engine.py`) with `ReadinessGateResult` enforcement, idempotency keys, slippage checks, bounded retries, position reconciliation, and safe kill-switch halting.
+- Implemented operational alerts and SHA-256 governance change-control (`src/mibot/monitoring/alerts.py`: `AlertDispatcher`, `GovernanceChangeGuard`).
+- Added `tests/test_portfolio_and_pbo.py` and `tests/test_live_and_execution.py` and updated `docs/ARCHITECTURE.md` and `README.md`.
+
+**Next**
+- Import real human trader journals into `data/journal/` and economic calendar CSVs into `data/events/` (Step 2) when ready, and accumulate forward-test trades on MetaQuotes-Demo via `run_live_paper.py` before any live pilot consideration.
+
 ## 2026-12-17: H4 timeframe research, LiquiditySweepStrategy, and OOS holdout splits
 
 **Done**

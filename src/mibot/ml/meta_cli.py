@@ -198,6 +198,7 @@ def benchmark_meta_pair(
     spread_pips: float = 1.0,
     slippage_pips: float = 0.2,
     model_type: str = "auto",
+    save_model_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Benchmark unfiltered vs. OOS meta-filtered strategies on one pair."""
     featured, d1_clean = _load_pair_features(data_dir, symbol, timeframe)
@@ -212,9 +213,10 @@ def benchmark_meta_pair(
         model_type=model_type,
     )
 
+    tf_upper = timeframe.upper()
     pair_results: dict[str, Any] = {
         "symbol": symbol.upper(),
-        "timeframe": timeframe.upper(),
+        "timeframe": tf_upper,
         "strategies": {},
     }
     for label, strat, meta_cfg in candidates:
@@ -232,7 +234,7 @@ def benchmark_meta_pair(
             }
             continue
 
-        pair_results["strategies"][label] = _evaluate_pair_oos_slice(
+        entry = _evaluate_pair_oos_slice(
             featured,
             strat,
             meta_res.oos_meta_predictions,
@@ -242,6 +244,12 @@ def benchmark_meta_pair(
             agg_auc=meta_res.aggregate_roc_auc,
             pass_rate=meta_res.pass_rate,
         )
+        if save_model_dir is not None:
+            saved_dir = meta_res.model.save(
+                Path(save_model_dir) / f"{symbol.upper()}_{tf_upper}_{label}"
+            )
+            entry["model_dir"] = str(saved_dir)
+        pair_results["strategies"][label] = entry
 
     return pair_results
 
@@ -256,6 +264,7 @@ def benchmark_pooled_meta(
     spread_pips: float = 1.0,
     slippage_pips: float = 0.2,
     model_type: str = "auto",
+    save_model_dir: Path | None = None,
 ) -> list[dict[str, Any]]:
     """Train pooled cross-pair meta-models and benchmark per-pair OOS impact."""
     tf_upper = timeframe.upper()
@@ -294,6 +303,13 @@ def benchmark_pooled_meta(
                 }
             continue
 
+        saved_dir_str: str | None = None
+        if save_model_dir is not None:
+            saved_dir = pooled_res.model.save(
+                Path(save_model_dir) / f"pooled_{tf_upper}_{label}"
+            )
+            saved_dir_str = str(saved_dir)
+
         for sym, (featured, _) in loaded.items():
             sym_oos = pooled_res.per_symbol_oos_predictions.get(sym, pd.DataFrame())
             sym_auc = float("nan")
@@ -321,6 +337,8 @@ def benchmark_pooled_meta(
                     else None
                 )
                 entry["pooled_oos_setups"] = int(len(pooled_res.oos_meta_predictions))
+                if saved_dir_str is not None:
+                    entry["model_dir"] = saved_dir_str
             per_symbol_out[sym]["strategies"][label] = entry
 
     return list(per_symbol_out.values())
@@ -352,6 +370,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Pool causal setups chronologically across all --symbols before walk-forward.",
     )
+    parser.add_argument("--save-model-dir", type=Path, default=None)
     parser.add_argument("--output-json", type=Path, default=None)
     return parser
 
@@ -368,6 +387,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             min_expected_r=args.min_expected_r,
             commission_per_100k=args.commission_per_100k,
             model_type=args.model_type,
+            save_model_dir=args.save_model_dir,
         )
     else:
         all_results = [
@@ -378,6 +398,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 min_expected_r=args.min_expected_r,
                 commission_per_100k=args.commission_per_100k,
                 model_type=args.model_type,
+                save_model_dir=args.save_model_dir,
             )
             for sym in args.symbols
         ]

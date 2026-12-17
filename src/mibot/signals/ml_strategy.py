@@ -298,3 +298,153 @@ class MetaFilteredStrategy(SignalStrategy):
             )
 
         return filtered
+
+
+class TrainedMetaFilterStrategy(SignalStrategy):
+    """Filter primary strategy setups live/OOS using a saved TrainedSignalModel."""
+
+    def __init__(
+        self,
+        primary_strategy: SignalStrategy,
+        meta_model: TrainedSignalModel,
+        *,
+        prob_threshold: float | None = None,
+        name: str | None = None,
+    ) -> None:
+        threshold = (
+            float(prob_threshold)
+            if prob_threshold is not None
+            else float(meta_model.config.effective_threshold)
+        )
+        if not 0.0 < threshold < 1.0:
+            raise ValueError("prob_threshold must be in (0.0, 1.0).")
+        self.primary_strategy = primary_strategy
+        self.meta_model = meta_model
+        self.prob_threshold = threshold
+        self.name = name or f"meta_{meta_model.backend}_{primary_strategy.name}"
+
+    def generate_signals(self, ohlcv: pd.DataFrame) -> list[Signal]:
+        """Generate primary setups and score each causally with the trained meta-model."""
+        if ohlcv.empty:
+            return []
+
+        base_needed = ("atr", "trend_regime", "structure_bias", "session")
+        if all(col in ohlcv.columns for col in base_needed):
+            df = ohlcv.sort_values("timestamp_utc", kind="mergesort").reset_index(
+                drop=True
+            )
+        else:
+            df = build_ml_features(ohlcv)
+
+        candidates = [
+            sig
+            for sig in self.primary_strategy.generate_signals(df)
+            if sig.side is not SignalSide.FLAT
+        ]
+        if not candidates:
+            return []
+
+        ts_to_idx = {_utc_key(ts): i for i, ts in enumerate(df["timestamp_utc"])}
+        has_htf = "htf_trend_regime" in df.columns
+
+        scoring_rows: list[dict[str, object]] = []
+        valid_sigs: list[Signal] = []
+
+        for sig in candidates:
+            bar_idx = ts_to_idx.get(_utc_key(sig.timestamp_utc))
+            if bar_idx is None:
+                continue
+            row = df.iloc[bar_idx]
+            atr_raw = row["atr"]
+            close_raw = row["close"]
+            if pd.isna(atr_raw) or float(atr_raw) <= 0.0 or pd.isna(close_raw):
+                continue
+
+            close_val = float(close_raw)
+            atr_val = float(atr_raw)
+            is_long = sig.side is SignalSide.LONG
+            sl = (
+                float(sig.stop_loss)
+                if sig.stop_loss is not None
+                else (
+                    close_val - self.meta_model.config.sl_atr_mult * atr_val
+                    if is_long
+                    else close_val + self.meta_model.config.sl_atr_mult * atr_val
+                )
+            )
+            tp = (
+                float(sig.take_profit)
+                if sig.take_profit is not None
+                else (
+                    close_val + self.meta_model.config.tp_atr_mult * atr_val
+                    if is_long
+                    else close_val - self.meta_model.config.tp_atr_mult * atr_val
+                )
+            )
+            risk_dist = abs(close_val - sl)
+            reward_dist = abs(tp - close_val)
+            signal_rr = reward_dist / risk_dist if risk_dist > 1e-9 else 0.0
+
+            side_num = 1.0 if is_long else -1.0
+            trend_val = (
+                float(row["trend_regime"])
+                if not pd.isna(row["trend_regime"])
+                else 0.0
+            )
+            struct_val = (
+                float(row["structure_bias"])
+                if not pd.isna(row["structure_bias"])
+                else 0.0
+            )
+
+            rec = row.to_dict()
+            rec["signal_side_num"] = side_num
+            rec["signal_confidence"] = float(sig.confidence)
+            rec["signal_rr"] = float(signal_rr)
+            rec["side_aligned_trend"] = side_num * trend_val
+            rec["side_aligned_structure"] = side_num * struct_val
+            if has_htf:
+                raw_htf = row["htf_trend_regime"]
+                rec["side_aligned_htf"] = (
+                    side_num * float(raw_htf) if not pd.isna(raw_htf) else np.nan
+                )
+            scoring_rows.append(rec)
+            valid_sigs.append(sig)
+
+        if not scoring_rows:
+            return []
+
+        scoring_df = pd.DataFrame(scoring_rows)
+        probs = self.meta_model.predict_proba_df(scoring_df)
+
+        approved: list[Signal] = []
+        for idx, sig in enumerate(valid_sigs):
+            prob_val = probs.iloc[idx]
+            if pd.isna(prob_val):
+                continue
+            meta_prob = float(prob_val)
+            if meta_prob < self.prob_threshold:
+                continue
+
+            updated_meta = dict(sig.metadata)
+            updated_meta["primary_confidence"] = sig.confidence
+            updated_meta["meta_probability"] = meta_prob
+            updated_meta["meta_backend"] = self.meta_model.backend
+            approved.append(
+                Signal(
+                    timestamp_utc=sig.timestamp_utc,
+                    symbol=sig.symbol,
+                    timeframe=sig.timeframe,
+                    side=sig.side,
+                    confidence=float(np.clip(meta_prob, 0.0, 1.0)),
+                    strategy_name=self.name,
+                    stop_loss=sig.stop_loss,
+                    take_profit=sig.take_profit,
+                    rationale=(
+                        f"{sig.rationale} | Trained meta p={meta_prob:.3f} "
+                        f">= {self.prob_threshold:.3f}."
+                    ),
+                    metadata=updated_meta,
+                )
+            )
+        return approved

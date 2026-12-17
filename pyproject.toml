@@ -41,6 +41,8 @@ mibot-dashboard = "mibot.dashboard.cli:main"
 mibot-benchmark = "mibot.ml.benchmark:main"
 mibot-meta = "mibot.ml.meta_cli:main"
 mibot-strategies = "mibot.backtest.strategy_benchmark:main"
+mibot-portfolio = "mibot.backtest.portfolio_cli:main"
+mibot-live-paper = "mibot.paper.live_mt5:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
