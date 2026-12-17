@@ -11,12 +11,13 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from mibot.backtest.engine import BacktestConfig, run_backtest
-from mibot.data.cleaning import clean_ohlcv
+from mibot.data.cleaning import align_higher_timeframe, clean_ohlcv
 from mibot.data.storage import load_ohlcv
 from mibot.ml.features import build_ml_features
 from mibot.ml.trainer import ModelConfig, WalkForwardResult, train_walk_forward
 from mibot.signals.baseline import EMAATRTrendStrategy
-from mibot.signals.ml_strategy import MLSignalStrategy
+from mibot.signals.base import SignalSide
+from mibot.signals.ml_strategy import PrecomputedProbabilityStrategy
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +46,7 @@ def _format_walk_forward_summary(result: WalkForwardResult) -> str:
         f"  ROC AUC         : {auc_str}",
         f"  Brier score     : {result.aggregate_brier_score:.4f}",
         f"  Precision@th    : {result.aggregate_precision_at_threshold:.3f} "
-        f"(threshold={result.config.prob_threshold:.2f})",
+        f"(threshold={result.config.effective_threshold:.3f})",
     ]
     for fold in result.folds:
         fold_auc = f"{fold.roc_auc:.3f}" if not math.isnan(fold.roc_auc) else "n/a"
@@ -87,10 +88,28 @@ def build_parser() -> argparse.ArgumentParser:
         help="Out-of-sample test rows per walk-forward fold (default: 100).",
     )
     parser.add_argument(
+        "--htf-file",
+        type=Path,
+        default=None,
+        help="Optional higher-timeframe OHLCV file (e.g. D1) for zero-look-ahead context.",
+    )
+    parser.add_argument(
+        "--side",
+        choices=("long", "short"),
+        default="long",
+        help="Trade direction to model (default: long).",
+    )
+    parser.add_argument(
         "--prob-threshold",
         type=float,
         default=0.55,
         help="Minimum predicted probability to emit a signal (default: 0.55).",
+    )
+    parser.add_argument(
+        "--min-expected-r",
+        type=float,
+        default=None,
+        help="Optional minimum expected R-multiple; overrides --prob-threshold via EV math.",
     )
     parser.add_argument(
         "--sl-mult",
@@ -117,17 +136,23 @@ def run_cli(args: argparse.Namespace) -> int:
     """Run cleaning, walk-forward training, OOS backtest comparison, and optional export."""
     raw_df = load_ohlcv(args.data_file)
     cleaned_df, _ = clean_ohlcv(raw_df)
-    featured_df = build_ml_features(cleaned_df)
+    htf_clean = None
+    if args.htf_file is not None:
+        htf_raw = load_ohlcv(args.htf_file)
+        htf_clean, _ = clean_ohlcv(htf_raw)
+    featured_df = build_ml_features(cleaned_df, htf_df=htf_clean)
 
     config = ModelConfig(
         horizon_bars=args.horizon_bars,
         sl_atr_mult=args.sl_mult,
         tp_atr_mult=args.tp_mult,
+        side=args.side,
         min_train_size=args.min_train_size,
         test_size=args.test_size,
         prob_threshold=args.prob_threshold,
+        min_expected_r=args.min_expected_r,
     )
-    result = train_walk_forward(featured_df, config)
+    result = train_walk_forward(featured_df, config, htf_df=htf_clean)
     print(_format_walk_forward_summary(result))
 
     oos_start = result.oos_predictions["timestamp_utc"].min()
@@ -135,14 +160,27 @@ def run_cli(args: argparse.Namespace) -> int:
         drop=True
     )
 
+    oos_side = SignalSide.LONG if config.side.lower() == "long" else SignalSide.SHORT
+    ml_strategy = PrecomputedProbabilityStrategy(
+        result.oos_predictions,
+        prob_threshold=config.effective_threshold,
+        sl_atr_mult=config.sl_atr_mult,
+        tp_atr_mult=config.tp_atr_mult,
+        side=oos_side,
+        name=f"oos_{result.model.model_name}",
+    )
     ml_report = run_backtest(
         oos_slice,
-        MLSignalStrategy(result.model, prob_threshold=config.prob_threshold),
+        ml_strategy,
         BacktestConfig(),
     )
     baseline_report = run_backtest(
         oos_slice,
-        EMAATRTrendStrategy(sl_atr_mult=config.sl_atr_mult, tp_atr_mult=config.tp_atr_mult),
+        EMAATRTrendStrategy(
+            sl_atr_mult=config.sl_atr_mult,
+            tp_atr_mult=config.tp_atr_mult,
+            use_htf_filter=htf_clean is not None,
+        ),
         BacktestConfig(),
     )
     print("Out-of-Sample Backtest Comparison:")

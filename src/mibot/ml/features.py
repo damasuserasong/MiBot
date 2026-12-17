@@ -5,7 +5,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from mibot.data.cleaning import add_baseline_features
+from mibot.data.cleaning import add_baseline_features, align_higher_timeframe
+from mibot.intelligence.structure import detect_market_structure
 
 ML_FEATURE_COLUMNS: tuple[str, ...] = (
     "return_1",
@@ -26,7 +27,42 @@ ML_FEATURE_COLUMNS: tuple[str, ...] = (
     "is_london",
     "is_overlap",
     "is_new_york",
+    "adx_14",
+    "volatility_ratio",
+    "structure_bias",
+    "dist_to_resistance_atr",
+    "dist_to_support_atr",
+    "sweep_high",
+    "sweep_low",
 )
+
+HTF_FEATURE_COLUMNS: tuple[str, ...] = (
+    "htf_trend_regime",
+    "htf_return_1",
+)
+
+
+def compute_ev_threshold(
+    *,
+    sl_atr_mult: float,
+    tp_atr_mult: float,
+    min_expected_r: float = 0.15,
+) -> float:
+    """Compute minimum win probability required for a target expected R-multiple.
+
+    Uses ``E[R] = p * (tp / sl) - (1 - p) >= min_expected_r``, solving to
+    ``p = (1 + min_expected_r) / (1 + tp / sl)``.
+    """
+    if sl_atr_mult <= 0 or tp_atr_mult <= 0:
+        raise ValueError("sl_atr_mult and tp_atr_mult must be positive.")
+    rr = tp_atr_mult / sl_atr_mult
+    prob = (1.0 + min_expected_r) / (1.0 + rr)
+    if not 0.0 < prob < 1.0:
+        raise ValueError(
+            f"Computed EV probability threshold {prob:.4f} must be in (0, 1); "
+            "adjust min_expected_r or tp_atr_mult/sl_atr_mult."
+        )
+    return float(prob)
 
 
 def _wilder_rsi(close: pd.Series, period: int) -> pd.Series:
@@ -57,12 +93,22 @@ def build_ml_features(
     slow_ema: int = 50,
     atr_period: int = 14,
     rsi_period: int = 14,
+    swing_window: int = 5,
+    htf_df: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Compute strictly causal ML features from canonical OHLCV bars."""
+    """Compute strictly causal ML, market-structure, and optional HTF features."""
     if rsi_period <= 0:
         raise ValueError("rsi_period must be positive.")
 
-    baseline_cols = ("session", "return_1", "log_return_1", "atr", "ema_fast", "ema_slow")
+    baseline_cols = (
+        "session",
+        "return_1",
+        "log_return_1",
+        "atr",
+        "ema_fast",
+        "ema_slow",
+        "true_range",
+    )
     if all(col in df.columns for col in baseline_cols):
         featured = df.sort_values("timestamp_utc", kind="mergesort").reset_index(drop=True)
     else:
@@ -72,6 +118,40 @@ def build_ml_features(
             slow_ema=slow_ema,
             atr_period=atr_period,
         )
+
+    structure_cols = (
+        "adx_14",
+        "volatility_ratio",
+        "structure_bias",
+        "dist_to_resistance_atr",
+        "dist_to_support_atr",
+        "sweep_high",
+        "sweep_low",
+    )
+    if not all(col in featured.columns for col in structure_cols):
+        featured = detect_market_structure(
+            featured,
+            swing_window=swing_window,
+            atr_period=atr_period,
+        )
+
+    featured["structure_bias"] = pd.to_numeric(
+        featured["structure_bias"], errors="coerce"
+    ).fillna(0.0).astype("float64")
+    featured["dist_to_resistance_atr"] = (
+        pd.to_numeric(featured["dist_to_resistance_atr"], errors="coerce")
+        .fillna(0.0)
+        .clip(-20.0, 20.0)
+        .astype("float64")
+    )
+    featured["dist_to_support_atr"] = (
+        pd.to_numeric(featured["dist_to_support_atr"], errors="coerce")
+        .fillna(0.0)
+        .clip(-20.0, 20.0)
+        .astype("float64")
+    )
+    featured["sweep_high"] = featured["sweep_high"].astype("float64")
+    featured["sweep_low"] = featured["sweep_low"].astype("float64")
 
     for horizon in (3, 6, 12, 24):
         featured[f"return_{horizon}"] = featured["close"].pct_change(periods=horizon)
@@ -113,6 +193,27 @@ def build_ml_features(
     featured["is_london"] = (sessions == "london").astype("float64")
     featured["is_overlap"] = (sessions == "overlap").astype("float64")
     featured["is_new_york"] = (sessions == "new_york").astype("float64")
+
+    if htf_df is not None:
+        if all(col in htf_df.columns for col in ("trend_regime", "return_1")):
+            htf_feat = htf_df
+        else:
+            htf_feat = add_baseline_features(
+                htf_df,
+                fast_ema=fast_ema,
+                slow_ema=slow_ema,
+                atr_period=atr_period,
+            )
+        featured = align_higher_timeframe(
+            featured,
+            htf_feat,
+            columns=("trend_regime", "return_1"),
+            prefix="htf_",
+        )
+        for col in HTF_FEATURE_COLUMNS:
+            featured[col] = pd.to_numeric(featured[col], errors="coerce").astype(
+                "float64"
+            )
 
     return featured
 

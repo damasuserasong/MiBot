@@ -18,15 +18,21 @@ import pandas as pd
 
 from mibot.backtest import BacktestConfig, run_backtest
 from mibot.ml import (
+    HTF_FEATURE_COLUMNS,
     ML_FEATURE_COLUMNS,
     ModelConfig,
     TrainedSignalModel,
     build_ml_features,
     build_triple_barrier_labels,
+    compute_ev_threshold,
     generate_walk_forward_splits,
     train_walk_forward,
 )
-from mibot.signals import MLSignalStrategy
+from mibot.signals import (
+    MLSignalStrategy,
+    PrecomputedProbabilityStrategy,
+    SignalSide,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -179,6 +185,42 @@ class MLPipelineTests(unittest.TestCase):
             self.assertTrue((out_dir / "model.joblib").is_file())
             self.assertTrue((out_dir / "metadata.json").is_file())
             self.assertTrue((out_dir / "walk_forward_metrics.json").is_file())
+
+    def test_ev_threshold_htf_features_and_precomputed_oos_strategy(self) -> None:
+        th = compute_ev_threshold(sl_atr_mult=1.5, tp_atr_mult=3.0, min_expected_r=0.15)
+        self.assertAlmostEqual(th, 1.15 / 3.0, places=6)
+
+        h1 = _make_synthetic_ohlcv(100)
+        d1 = h1.iloc[::24].copy().reset_index(drop=True)
+        d1["timeframe"] = "D1"
+        featured = build_ml_features(h1, htf_df=d1)
+        for col in (*ML_FEATURE_COLUMNS, *HTF_FEATURE_COLUMNS):
+            self.assertIn(col, featured.columns)
+
+        long_oos = pd.DataFrame(
+            {
+                "timestamp_utc": [featured["timestamp_utc"].iloc[60], featured["timestamp_utc"].iloc[70]],
+                "y_prob": [0.45, 0.25],
+            }
+        )
+        short_oos = pd.DataFrame(
+            {
+                "timestamp_utc": [featured["timestamp_utc"].iloc[60], featured["timestamp_utc"].iloc[70]],
+                "y_prob": [0.30, 0.48],
+            }
+        )
+        strat = PrecomputedProbabilityStrategy(
+            long_oos,
+            short_oos_predictions=short_oos,
+            prob_threshold=th,
+            sl_atr_mult=1.5,
+            tp_atr_mult=3.0,
+        )
+        signals = strat.generate_signals(featured)
+        self.assertEqual(len(signals), 2)
+        self.assertEqual(signals[0].side, SignalSide.LONG)
+        self.assertEqual(signals[1].side, SignalSide.SHORT)
+        self.assertTrue(signals[0].metadata["oos"])
 
 
 if __name__ == "__main__":

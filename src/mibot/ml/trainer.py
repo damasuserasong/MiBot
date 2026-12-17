@@ -18,9 +18,11 @@ from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.metrics import accuracy_score, brier_score_loss, roc_auc_score
 
 from mibot.ml.features import (
+    HTF_FEATURE_COLUMNS,
     ML_FEATURE_COLUMNS,
     build_ml_features,
     build_triple_barrier_labels,
+    compute_ev_threshold,
 )
 from mibot.ml.walk_forward import generate_walk_forward_splits
 
@@ -39,6 +41,7 @@ class ModelConfig:
     test_size: int = 100
     purge_gap: int | None = None
     prob_threshold: float = 0.55
+    min_expected_r: float | None = None
     random_state: int = 42
     prefer_lightgbm: bool = True
     calibrate_probabilities: bool = True
@@ -57,6 +60,23 @@ class ModelConfig:
             raise ValueError("purge_gap must be non-negative.")
         if not 0.0 < self.prob_threshold < 1.0:
             raise ValueError("prob_threshold must be in (0.0, 1.0).")
+        if self.min_expected_r is not None:
+            compute_ev_threshold(
+                sl_atr_mult=self.sl_atr_mult,
+                tp_atr_mult=self.tp_atr_mult,
+                min_expected_r=self.min_expected_r,
+            )
+
+    @property
+    def effective_threshold(self) -> float:
+        """Return EV-aligned threshold when min_expected_r is set, else prob_threshold."""
+        if self.min_expected_r is not None:
+            return compute_ev_threshold(
+                sl_atr_mult=self.sl_atr_mult,
+                tp_atr_mult=self.tp_atr_mult,
+                min_expected_r=self.min_expected_r,
+            )
+        return self.prob_threshold
 
 
 @dataclass(frozen=True)
@@ -277,19 +297,26 @@ def train_walk_forward(
     config: ModelConfig | None = None,
     *,
     feature_columns: tuple[str, ...] = ML_FEATURE_COLUMNS,
+    htf_df: pd.DataFrame | None = None,
 ) -> WalkForwardResult:
     """Train and evaluate a signal classifier via purged walk-forward validation."""
     if ohlcv_df.empty:
         raise ValueError("Cannot train ML model on an empty DataFrame.")
 
     cfg = config or ModelConfig()
-    required_for_prep = (*feature_columns, "atr")
+    resolved_features = tuple(feature_columns)
+    if htf_df is not None:
+        for htf_col in HTF_FEATURE_COLUMNS:
+            if htf_col not in resolved_features:
+                resolved_features = (*resolved_features, htf_col)
+
+    required_for_prep = (*resolved_features, "atr")
     if all(col in ohlcv_df.columns for col in required_for_prep):
         featured = ohlcv_df.sort_values("timestamp_utc", kind="mergesort").reset_index(
             drop=True
         )
     else:
-        featured = build_ml_features(ohlcv_df)
+        featured = build_ml_features(ohlcv_df, htf_df=htf_df)
 
     targets = build_triple_barrier_labels(
         featured,
@@ -299,7 +326,7 @@ def train_walk_forward(
         side=cfg.side,
     )
 
-    feature_frame = featured.loc[:, list(feature_columns)].astype("float64")
+    feature_frame = featured.loc[:, list(resolved_features)].astype("float64")
     valid_mask = feature_frame.notna().all(axis=1) & targets.notna()
     labeled_df = featured.loc[valid_mask].reset_index(drop=True)
     X_all = feature_frame.loc[valid_mask].to_numpy(dtype="float64")
@@ -314,6 +341,7 @@ def train_walk_forward(
         expanding=True,
     )
 
+    threshold = cfg.effective_threshold
     fold_metrics: list[FoldMetrics] = []
     oos_frames: list[pd.DataFrame] = []
     _, primary_backend = _build_estimator(cfg)
@@ -328,7 +356,7 @@ def train_walk_forward(
         y_prob = _predict_positive_proba(est, X_test)
 
         acc, auc, brier, pos_rate, sig_rate, prec = _compute_classification_metrics(
-            y_test, y_prob, cfg.prob_threshold
+            y_test, y_prob, threshold
         )
         fold_metrics.append(
             FoldMetrics(
@@ -353,7 +381,7 @@ def train_walk_forward(
                     "timeframe": test_slice["timeframe"].to_numpy(),
                     "y_true": y_test,
                     "y_prob": y_prob,
-                    "y_pred": (y_prob >= cfg.prob_threshold).astype("float64"),
+                    "y_pred": (y_prob >= threshold).astype("float64"),
                     "fold_id": fold.fold_id,
                 }
             )
@@ -363,7 +391,7 @@ def train_walk_forward(
     agg_acc, agg_auc, agg_brier, _, _, agg_prec = _compute_classification_metrics(
         oos_df["y_true"].to_numpy(dtype="float64"),
         oos_df["y_prob"].to_numpy(dtype="float64"),
-        cfg.prob_threshold,
+        threshold,
     )
 
     final_est, final_backend = _fit_fold_estimator(X_all, y_all, cfg)
@@ -372,14 +400,14 @@ def train_walk_forward(
     )
     model = TrainedSignalModel(
         estimator=final_est,
-        feature_columns=feature_columns,
+        feature_columns=resolved_features,
         backend=resolved_backend,
         config=cfg,
     )
 
     result = WalkForwardResult(
         backend=resolved_backend,
-        feature_columns=tuple(feature_columns),
+        feature_columns=resolved_features,
         config=cfg,
         folds=tuple(fold_metrics),
         oos_predictions=oos_df,

@@ -1,5 +1,17 @@
 # Change Log: AI Trading Model
 
+## 2026-12-17: Structural ML features, EV thresholding, strictly-OOS evaluation, and multi-pair benchmark
+
+**Done**
+- Expanded `ML_FEATURE_COLUMNS` in `src/mibot/ml/features.py` from 18 to 25 causal features by adding market structure & regime indicators (`adx_14`, `volatility_ratio`, `structure_bias`, `dist_to_resistance_atr`, `dist_to_support_atr`, `sweep_high`, `sweep_low`) plus optional zero-look-ahead higher-timeframe context (`HTF_FEATURE_COLUMNS`).
+- Added `compute_ev_threshold()` and `ModelConfig.min_expected_r` so calibrated 2:1 R:R classifiers evaluate at realistic expectancy-aligned probability cutoffs rather than fixed 0.55.
+- Added strictly out-of-sample `PrecomputedProbabilityStrategy` (single-side and bidirectional `long` + `short`) in `src/mibot/signals/ml_strategy.py` and updated `train_model.py` (`--htf-file`, `--side`, `--min-expected-r`) to eliminate in-sample leakage in OOS comparisons.
+- Updated `run_paper.py --check-readiness` to run its `2.0x` cost stress check through the full `PaperTradingEngine` (`StrategySelector` + `RiskManager`).
+- Added `src/mibot/ml/benchmark.py` and root `benchmark_pairs.py` (`mibot-benchmark` in `pyproject.toml`) to benchmark `EMAATRTrendStrategy`, `MeanReversionStrategy`, bidirectional OOS LightGBM, and governed `PaperTradingEngine` across `EURUSD`, `GBPUSD`, and `USDJPY`.
+
+**Next**
+- Tune strategy/regime thresholds or expand trader journal mistake labels based on the live multi-pair benchmark results.
+
 ## 2026-12-17: Human oversight dashboard (HTML + Streamlit)
 
 **Done**

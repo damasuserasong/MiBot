@@ -3,7 +3,10 @@
 from mibot.signals.base import Signal, SignalSide, SignalStrategy
 from mibot.signals.baseline import EMAATRTrendStrategy
 from mibot.signals.mean_reversion import MeanReversionStrategy
-from mibot.signals.ml_strategy import MLSignalStrategy
+from mibot.signals.ml_strategy import (
+    MLSignalStrategy,
+    PrecomputedProbabilityStrategy,
+)
 from mibot.signals.selector import (
     DecisionAuditRecord,
     StrategySelector,
@@ -15,6 +18,7 @@ __all__ = [
     "EMAATRTrendStrategy",
     "MLSignalStrategy",
     "MeanReversionStrategy",
+    "PrecomputedProbabilityStrategy",
     "Signal",
     "SignalSide",
     "SignalStrategy",

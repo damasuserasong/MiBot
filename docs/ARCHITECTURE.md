@@ -18,6 +18,7 @@ MiBot/
 ├── train_model.py               # Root CLI wrapper for purged walk-forward ML training
 ├── run_paper.py                 # Root CLI wrapper for paper-trading replay & readiness gate
 ├── build_dashboard.py           # Root CLI wrapper for self-contained HTML/JSON oversight reports
+├── benchmark_pairs.py           # Root CLI wrapper for multi-pair strictly-OOS benchmarks
 ├── trade_journal_template.csv   # Canonical 24-column CSV header for trader logs
 ├── economic_calendar_template.csv # Canonical CSV header for macroeconomic news events
 ├── pyproject.toml               # Package metadata, optional extras, pytest config
@@ -54,7 +55,7 @@ MiBot/
 │   │   ├── base.py              # SignalSide, Signal, SignalStrategy (no execution)
 │   │   ├── baseline.py          # EMAATRTrendStrategy rule-based crossover signals
 │   │   ├── mean_reversion.py    # MeanReversionStrategy for sideways regimes
-│   │   ├── ml_strategy.py       # MLSignalStrategy wrapping TrainedSignalModel
+│   │   ├── ml_strategy.py       # MLSignalStrategy & strictly-OOS PrecomputedProbabilityStrategy
 │   │   └── selector.py          # Regime-aware StrategySelector & DecisionAuditRecord
 │   ├── intelligence/
 │   │   ├── structure.py         # Causal swing pivots, liquidity sweeps, Wilder ADX
@@ -65,9 +66,10 @@ MiBot/
 │   │   ├── exposure.py          # Forex currency exposure decomposition
 │   │   └── engine.py            # Independent RiskManager with hard veto authority
 │   ├── ml/
-│   │   ├── features.py          # 18 causal ML_FEATURE_COLUMNS & triple-barrier labeling
+│   │   ├── features.py          # 25 causal ML_FEATURE_COLUMNS, HTF context & EV threshold
 │   │   ├── walk_forward.py      # Purged chronological train/test fold generator
 │   │   ├── trainer.py           # Calibrated LightGBM / HGB walk-forward trainer
+│   │   ├── benchmark.py         # Multi-pair strictly-OOS & 2x stress benchmark runner
 │   │   └── cli.py               # Walk-forward training & OOS comparison CLI
 │   └── backtest/
 │       ├── metrics.py           # Sortino, recovery factor, Deflated Sharpe Ratio (DSR)
@@ -158,10 +160,11 @@ Automated rule checks in `detect_rule_mistakes()` flag:
 - `enrich_journal_with_market_context()` joins each trade's `entry_time_utc` against strictly closed OHLCV bars (`timestamp_utc + duration(timeframe)`) per symbol via backward `merge_asof`.
 
 ### 6.2 Causal ML Features, Triple-Barrier Labels & Purged Walk-Forward (`src/mibot/ml/`, `src/mibot/signals/ml_strategy.py`)
-- `build_ml_features()` produces 18 strictly causal features (`ML_FEATURE_COLUMNS`): multi-horizon returns, rolling log-return volatility, ATR percentage, ATR-normalized EMA spread, Wilder RSI-14, candle body/wick ratios, cyclical UTC hour encodings, and forex session flags.
+- `build_ml_features()` produces 25 strictly causal features (`ML_FEATURE_COLUMNS`): multi-horizon returns, rolling log-return volatility, ATR percentage, ATR-normalized EMA spread, Wilder RSI-14, candle body/wick ratios, cyclical UTC hour encodings, forex session flags, Wilder `adx_14`, `volatility_ratio`, `structure_bias`, swing distances, and liquidity sweeps (`sweep_high`/`sweep_low`), plus optional `HTF_FEATURE_COLUMNS` (`htf_trend_regime`, `htf_return_1`).
+- `compute_ev_threshold()` aligns signal probability cutoffs to reward-to-risk and target expected R-multiple (`(1 + min_expected_r) / (1 + TP/SL)`).
 - `build_triple_barrier_labels()` evaluates next-bar-open ATR barriers over `horizon_bars` with conservative SL-first tie-breaking and `NaN` masking on right-censored tail bars.
 - `generate_walk_forward_splits()` and `train_walk_forward()` enforce a `purge_gap` (default `horizon_bars`) between expanding training windows and out-of-sample test folds, using `LGBMClassifier` when `lightgbm` is installed or scikit-learn `HistGradientBoostingClassifier` out of the box.
-- `MLSignalStrategy` wraps a saved/loaded `TrainedSignalModel` under the signals-only `SignalStrategy` interface so ML signals are backtested identically alongside the `EMAATRTrendStrategy` baseline.
+- `PrecomputedProbabilityStrategy` evaluates strictly out-of-sample walk-forward probabilities in `train_model.py` and `benchmark_pairs.py`, while `MLSignalStrategy` wraps a saved/loaded `TrainedSignalModel` for live/paper replay.
 
 ## 7. Resilience, Governance & Overfitting Safeguards
 

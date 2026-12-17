@@ -41,7 +41,11 @@ Modular Python foundation for multi-asset market data collection, data quality a
 
 6. **Train a purged walk-forward ML signal model and compare against baseline**:
    ```powershell
-   python train_model.py --data-file data\raw\forex\EURUSD_H1.csv --output-dir models\eurusd_h1
+   python train_model.py --data-file data\raw\forex\EURUSD_H1.parquet --htf-file data\raw\forex\EURUSD_D1.parquet --min-expected-r 0.15 --output-dir models\eurusd_h1
+   ```
+   Run the multi-pair out-of-sample benchmark (`EURUSD`, `GBPUSD`, `USDJPY`):
+   ```powershell
+   python benchmark_pairs.py --output-json reports\multi_pair_benchmark.json
    ```
 
 7. **Run signals-only paper trading replay and check live-pilot readiness**:

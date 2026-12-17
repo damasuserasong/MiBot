@@ -159,31 +159,28 @@ def run_cli(args: argparse.Namespace) -> int:
             trades_df,
             initial_equity=state.initial_equity,
         )
-        stress_strat = ml_strategy if ml_strategy is not None else trend_strategy
-        stress = run_cost_stress_test(
+        stress_state = PaperAccountState(
+            initial_equity=state.initial_equity,
+            equity=state.initial_equity,
+            peak_equity=state.initial_equity,
+        )
+        stress_engine = PaperTradingEngine(
+            selector=selector,
+            state=stress_state,
+            spread_pips=args.spread_pips * 2.0,
+            slippage_pips=args.slippage_pips * 2.0,
+            commission_per_100k=args.commission_per_100k * 2.0,
+        )
+        stress_summary = stress_engine.run_replay(
             cleaned_df,
-            stress_strat,
-            BacktestConfig(
-                initial_equity=state.initial_equity,
-                risk_per_trade_pct=args.risk_pct,
-                spread_pips=args.spread_pips,
-                slippage_pips=args.slippage_pips,
-                commission_per_100k=args.commission_per_100k,
-            ),
-            cost_multipliers=(2.0,),
+            close_at_end=args.close_at_end,
         )
-        stress_2x = stress[2.0]
-        timeframe = str(cleaned_df["timeframe"].iloc[0]).upper()
-        per_bar_sr = stress_2x.sharpe_ratio / math.sqrt(bars_per_year(timeframe))
-        dsr = deflated_sharpe_ratio(
-            per_bar_sr,
-            n_observations=max(0, len(cleaned_df) - 1),
-            n_trials=1,
-        )
+        stress_2x_net_pnl = stress_summary.final_equity - stress_summary.initial_equity
 
         if trades_df.empty:
             paper_exp = 0.0
             paper_pf = 0.0
+            dsr = 0.0
         else:
             r_vals = trades_df["r_multiple"].astype("float64")
             pnls = trades_df["pnl_amount"].astype("float64")
@@ -197,6 +194,23 @@ def run_cli(args: argparse.Namespace) -> int:
             else:
                 paper_pf = 0.0
 
+            eq_curve = np.concatenate(
+                [
+                    np.array([state.initial_equity], dtype="float64"),
+                    state.initial_equity + pnls.cumsum().to_numpy(dtype="float64"),
+                ]
+            )
+            trade_rets = np.diff(eq_curve) / np.maximum(1e-9, eq_curve[:-1])
+            std_r = float(np.std(trade_rets, ddof=1)) if len(trade_rets) >= 2 else 0.0
+            per_trade_sr = (
+                float(np.mean(trade_rets)) / std_r if std_r > 1e-12 else 0.0
+            )
+            dsr = deflated_sharpe_ratio(
+                per_trade_sr,
+                n_observations=len(trade_rets),
+                n_trials=1,
+            )
+
         gate = evaluate_live_readiness(
             paper_trades_count=len(trades_df),
             paper_expectancy_r=paper_exp,
@@ -205,7 +219,7 @@ def run_cli(args: argparse.Namespace) -> int:
             drift_status=summary.drift_status,
             health_status=summary.health_status,
             deflated_sharpe=dsr,
-            stress_test_2x_net_pnl=stress_2x.net_pnl_amount,
+            stress_test_2x_net_pnl=stress_2x_net_pnl,
         )
         verdict = "GO" if gate.go_for_pilot else "NO-GO"
         print(f"Live Pilot Readiness: {verdict}")
