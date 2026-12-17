@@ -206,8 +206,11 @@ CREATE INDEX IF NOT EXISTS idx_consent_lookup ON consent_records(trader_id, acco
 class ATICDatabase:
     """Thread-safe local SQLite store backing ATIC collection, reconciliation, and sync."""
 
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, *, max_sync_queue_size: int = 10_000) -> None:
+        if int(max_sync_queue_size) < 1:
+            raise ValueError("max_sync_queue_size must be >= 1.")
         self.db_path = Path(db_path)
+        self.max_sync_queue_size = int(max_sync_queue_size)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
@@ -589,6 +592,28 @@ class ATICDatabase:
             return None
         return ConsentStatus(str(row["status"]))
 
+    def prune_acked_sync_items(self, *, keep_latest: int = 1000) -> int:
+        """Delete older acknowledged sync_queue rows beyond the most recent keep_latest."""
+        keep = max(0, int(keep_latest))
+        if keep == 0:
+            cur = self._conn.execute("DELETE FROM sync_queue WHERE status = 'acked'")
+        else:
+            cur = self._conn.execute(
+                """
+                DELETE FROM sync_queue
+                WHERE status = 'acked'
+                  AND sync_id NOT IN (
+                      SELECT sync_id FROM sync_queue
+                      WHERE status = 'acked'
+                      ORDER BY sync_id DESC
+                      LIMIT ?
+                  )
+                """,
+                (keep,),
+            )
+        self._conn.commit()
+        return int(cur.rowcount)
+
     def enqueue_sync_item(
         self,
         *,
@@ -598,6 +623,29 @@ class ATICDatabase:
         payload: dict[str, Any],
     ) -> bool:
         """Queue a record for remote synchronization; return True if newly queued."""
+        existing = self._conn.execute(
+            "SELECT 1 FROM sync_queue WHERE record_type = ? AND record_id = ? LIMIT 1",
+            (record_type, record_id),
+        ).fetchone()
+        if existing is not None:
+            return False
+
+        active_row = self._conn.execute(
+            "SELECT COUNT(*) AS c FROM sync_queue WHERE status IN ('pending', 'retry')"
+        ).fetchone()
+        active_count = int(active_row["c"]) if active_row is not None else 0
+        if active_count >= self.max_sync_queue_size:
+            self.prune_acked_sync_items(keep_latest=0)
+            self.log_event(
+                "WARNING",
+                "sync_queue",
+                (
+                    f"Sync queue bound reached ({active_count}/{self.max_sync_queue_size}); "
+                    f"dropped new queue item {record_type}:{record_id} while preserving local storage."
+                ),
+            )
+            return False
+
         cur = self._conn.execute(
             """
             INSERT OR IGNORE INTO sync_queue(

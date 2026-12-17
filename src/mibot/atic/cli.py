@@ -171,10 +171,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 credentials=MT5Credentials.from_env(),
             ) as collector:
                 for i in range(cycles):
-                    summary = collector.poll_once()
+                    summary, reconnects = collector.poll_with_reconnect()
+                    reconn_msg = f", reconnects={reconnects}" if reconnects > 0 else ""
                     print(
                         f"[Watch {i + 1}/{cycles}] inserted={summary.deals_inserted}, "
-                        f"positions={summary.positions_reconciled}, queued={summary.queued_for_sync}"
+                        f"positions={summary.positions_reconciled}, queued={summary.queued_for_sync}{reconn_msg}"
                     )
                     if i + 1 < cycles:
                         time.sleep(max(1, int(args.poll_seconds)))

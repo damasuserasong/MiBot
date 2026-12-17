@@ -4,6 +4,12 @@ from mibot.atic.database import ATICDatabase
 from mibot.atic.gui import ATICGuiController
 from mibot.atic.importers import ImportSummary, import_backtest_csv, import_journal_csv
 from mibot.atic.mt5_collector import ATICMT5Collector, CollectionSummary
+from mibot.atic.pilot_gate import (
+    ATICPilotReadinessReport,
+    PilotCheckResult,
+    evaluate_atic_pilot_readiness,
+    render_pilot_report_markdown,
+)
 from mibot.atic.privacy import (
     ATICIdentityConfig,
     ConsentManager,
@@ -25,6 +31,13 @@ from mibot.atic.schemas import (
     ReconciledPosition,
     SourceType,
 )
+from mibot.atic.soak import (
+    OfflineSyncDrillReport,
+    SoakCycleResult,
+    SoakReport,
+    run_offline_online_sync_drill,
+    run_soak_test,
+)
 from mibot.atic.sync import SyncClient, SyncSummary
 
 __all__ = [
@@ -32,6 +45,7 @@ __all__ = [
     "ATICGuiController",
     "ATICIdentityConfig",
     "ATICMT5Collector",
+    "ATICPilotReadinessReport",
     "AccountMetadata",
     "AccountType",
     "CollectionSummary",
@@ -41,15 +55,23 @@ __all__ = [
     "EventType",
     "ImportSummary",
     "NormalizedTradeEvent",
+    "OfflineSyncDrillReport",
+    "PilotCheckResult",
     "RawSourceEvent",
     "ReconciledPosition",
+    "SoakCycleResult",
+    "SoakReport",
     "SourceType",
     "SyncClient",
     "SyncSummary",
     "derive_anonymous_trader_id",
     "derive_pseudonymous_account_id",
+    "evaluate_atic_pilot_readiness",
     "export_positions_to_journal_df",
     "import_backtest_csv",
     "import_journal_csv",
     "reconcile_deals_to_positions",
+    "render_pilot_report_markdown",
+    "run_offline_online_sync_drill",
+    "run_soak_test",
 ]

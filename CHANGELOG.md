@@ -1,5 +1,21 @@
 # Change Log: AI Trading Model
 
+## 2026-12-17: ATIC Phase 7 — Resilience Hardening, Demo Soak Testing, Pilot Readiness Gate, and Windows Packaging
+
+**Done**
+- Hardened bounded sync queue & MT5 resilience:
+  - Added configurable `max_sync_queue_size` (default `10_000`) and `prune_acked_sync_items()` in `src/mibot/atic/database.py` so sync queue bounds never crash local collection.
+  - Added `ATICMT5Collector.poll_with_reconnect()` (`src/mibot/atic/mt5_collector.py`) and wired it into `run_atic.py watch` (`src/mibot/atic/cli.py`).
+- Implemented ATIC Phase 7 soak testing, offline/online recovery drill, and Section 18 readiness gate (`src/mibot/atic/soak.py`, `pilot_gate.py`, `pilot_cli.py`, root `run_atic_pilot.py`, `mibot-atic-pilot`):
+  - `run_soak_test()` runs multi-cycle read-only MT5 polling with reconnect recovery and queue-bound tracking.
+  - `run_offline_online_sync_drill()` verifies live FastAPI sync -> outage retention -> server restart drain -> duplicate re-upload rejection end-to-end.
+  - `evaluate_atic_pilot_readiness()` and `render_pilot_report_markdown()` enforce all 5 Section 18 Acceptance Criteria groups (`Safety & Operation`, `Privacy & Security`, `Data Integrity`, `Synchronization`, `Collection`).
+- Implemented reproducible Windows packaging (`packaging/atic_windows.spec`, `scripts/package_atic_windows.py`, `packaging = ["pyinstaller>=6.10"]` in `pyproject.toml`) supporting both zero-dependency `portable` `.bat` bundles and `pyinstaller` executables with pre-build read-only checks and `SHA256SUMS.txt` manifests.
+- Added comprehensive Phase 7 tests in `tests/test_atic_phase7_pilot.py` and updated `README.md`, `docs/ARCHITECTURE.md`, and `docs/ATIC_USER_GUIDE.md`.
+
+**Next**
+- Populate real human trader journals (`data/journal/`) and economic calendars (`data/events/`), run extended multi-day MetaQuotes-Demo collection + paper forward accumulation (`run_live_paper.py`), and review readiness outputs before any supervised live pilot.
+
 ## 2026-12-17: ATIC Desktop GUI (Phase 4), Central AI Dataset Preparation (Phase 6), and README overhaul
 
 **Done**

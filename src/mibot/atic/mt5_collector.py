@@ -377,3 +377,45 @@ class ATICMT5Collector:
             source_type=SourceType.MT5_LIVE,
             order_levels=order_levels,
         )
+
+    def poll_with_reconnect(
+        self,
+        *,
+        fallback_days: int = 7,
+        max_reconnect_attempts: int = 2,
+    ) -> tuple[CollectionSummary, int]:
+        """Poll MT5 once, transparently reconnecting on transient terminal disconnects."""
+        try:
+            return self.poll_once(fallback_days=fallback_days), 0
+        except (RuntimeError, OSError) as first_exc:
+            last_exc: Exception = first_exc
+            reconnects = 0
+            attempts = max(0, int(max_reconnect_attempts))
+            self.db.log_event(
+                "WARNING",
+                "mt5_collector",
+                f"MT5 poll disconnected ({first_exc}); attempting reconnect (max={attempts}).",
+            )
+            for _ in range(attempts):
+                try:
+                    self.disconnect()
+                except Exception:
+                    pass
+                try:
+                    reconnects += 1
+                    self.connect()
+                    summary = self.poll_once(fallback_days=fallback_days)
+                    self.db.log_event(
+                        "INFO",
+                        "mt5_collector",
+                        f"MT5 reconnected successfully after {reconnects} attempt(s).",
+                    )
+                    return summary, reconnects
+                except (RuntimeError, OSError) as exc:
+                    last_exc = exc
+                    self.db.log_event(
+                        "WARNING",
+                        "mt5_collector",
+                        f"Reconnect attempt {reconnects} failed: {exc}",
+                    )
+            raise last_exc

@@ -78,3 +78,28 @@ All remote sharing is **revoked by default**:
   ```
 - **Desktop GUI:** Click **Revoke All Consents & Clear Queue** under **Privacy, Consent & Sync**.
 - Revoking consent stops sharing immediately, clears pending local upload queues, and (with `--remote` or server sync enabled) triggers server-side erasure via `POST /v1/privacy/deletion`.
+
+---
+
+## 5. Pilot Verification & Windows Packaging
+
+Before distributing ATIC to pilot testers or running extended demo sessions:
+
+1. **Run the Section 18 Pilot Readiness Check, Offline/Online Recovery Drill & Demo Soak Test:**
+   ```powershell
+   python run_atic_pilot.py --soak-cycles 5 --poll-seconds 2 --verify-offline-sync --check-readiness
+   ```
+   (Use `--output-json` or `--output-md` to export an audit report.)
+
+2. **Build a Windows Pilot Bundle:**
+   - **Portable launcher bundle (no extra dependencies):**
+     ```powershell
+     python scripts\package_atic_windows.py --mode portable --output-dir dist
+     ```
+     Creates `dist/MiBot-ATIC-Portable/` with Windows `.bat` launchers (`Launch-ATIC-GUI.bat`, `Launch-ATIC-CLI.bat`, `Launch-ATIC-Pilot-Check.bat`), documentation, `SHA256SUMS.txt`, and `package_manifest.json`.
+   - **Standalone PyInstaller executable bundle:**
+     ```powershell
+     pip install -e ".[packaging]"
+     python scripts\package_atic_windows.py --mode pyinstaller --output-dir dist
+     ```
+     Verifies read-only safety before building `dist/MiBot-ATIC/MiBot-ATIC.exe` with `SHA256SUMS.txt`.

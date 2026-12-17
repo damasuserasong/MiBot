@@ -48,8 +48,9 @@ flowchart LR
 | ATIC Phases 1–3 & 5 (Collector & Ingestion API) | **Implemented & Verified** | Strictly read-only MT5 deal collector, 11-table WAL SQLite schema, partial-close reconciler, PII-dropping importers, offline sync client, and FastAPI server with per-agent SHA-256 keys, server consent enforcement, privacy export/erasure, and versioned Parquet snapshots. |
 | ATIC Phase 4 (Local Desktop GUI) | **Implemented & Verified** | `run_atic_gui.py` (`mibot-atic-gui`) Tkinter desktop interface with 5 tabs (`Overview & Accounts`, `Collection & Positions`, `Journal & Backtest Import`, `Privacy, Consent & Sync`, `Diagnostics & Logs`). |
 | ATIC Phase 6 (Central AI Dataset Prep) | **Implemented & Verified** | `prepare_atic_training_dataset()` / `run_atic_server.py --prepare-dataset`: backtest isolation, closed-bar OHLCV market enrichment, `trader_sample_weight`, deterministic `trader_group_fold` splits, and `mistake_profile.json`. |
+| ATIC Phase 7 (Soak, Pilot Gate & Windows Packaging) | **Implemented & Verified** | Bounded sync queue, MT5 reconnect hardening, `run_atic_pilot.py` (demo soak + live offline/online recovery drill + Section 18 readiness gate), `packaging/atic_windows.spec`, and `scripts/package_atic_windows.py`. |
 | Operational Inputs (`data/journal/`, `data/events/`) | **Pending User Data** | Real human trader journals and macroeconomic news calendars (`economic_calendar_template.csv`) have not yet been populated in the workspace. |
-| ATIC Phase 7 & Live Pilot Readiness | **Not Yet Started** | Multi-week MetaQuotes-Demo forward paper accumulation, long-running ATIC sync soak testing, Windows packaging, and `evaluate_live_readiness()` GO-gate clearance remain ahead before any supervised live pilot. |
+| Supervised Live Pilot | **Not Yet Started** | Multi-week MetaQuotes-Demo forward paper accumulation and `evaluate_live_readiness()` GO-gate clearance remain ahead before any supervised live pilot. |
 
 ---
 
@@ -164,6 +165,13 @@ flowchart LR
    ```
    Dataset preparation produces `prepared_trades.parquet` (validated against MiBot's 24-column journal schema, enriched with closed-bar `mkt_*` market regime context, weighted by `trader_sample_weight`, and split via leak-free `trader_group_fold`), isolated `backtest_trades.parquet` (when present), `mistake_profile.json`, and cryptographic `prep_manifest.json`.
 
+4. **Run ATIC Phase 7 Pilot Verification & Build Windows Pilot Bundles (`run_atic_pilot.py`, `scripts/package_atic_windows.py`):**
+   ```powershell
+   python run_atic_pilot.py --soak-cycles 5 --poll-seconds 2 --verify-offline-sync --check-readiness --output-md reports\atic_pilot_readiness.md
+   python scripts\package_atic_windows.py --mode portable --output-dir dist
+   ```
+   (Use `--mode pyinstaller` after `pip install -e ".[packaging]"` to produce a standalone `MiBot-ATIC.exe` bundle.)
+
 ---
 
 ## Testing
@@ -193,7 +201,10 @@ MiBot/
 ├── build_dashboard.py              # Self-contained HTML/JSON oversight dashboard CLI
 ├── run_atic.py                     # ATIC read-only local collector CLI
 ├── run_atic_gui.py                 # ATIC Desktop GUI launcher (Tkinter)
+├── run_atic_pilot.py               # ATIC Phase 7 soak test, sync drill & Section 18 readiness gate
 ├── run_atic_server.py              # ATIC FastAPI ingestion server & dataset prep CLI
+├── packaging/                      # PyInstaller specs for Windows desktop distribution
+├── scripts/                        # Packaging & release verification scripts (package_atic_windows.py)
 ├── trade_journal_template.csv      # Canonical 24-column trader journal template
 ├── economic_calendar_template.csv  # Macroeconomic news blackout calendar template
 ├── src/mibot/                      # Core packages (data, intelligence, signals, risk,
