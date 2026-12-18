@@ -13,6 +13,7 @@ from mibot.atic.pilot_gate import (
 from mibot.atic.privacy import (
     ATICIdentityConfig,
     ConsentManager,
+    default_atic_data_dir,
     derive_anonymous_trader_id,
     derive_pseudonymous_account_id,
 )
@@ -38,7 +39,7 @@ from mibot.atic.soak import (
     run_offline_online_sync_drill,
     run_soak_test,
 )
-from mibot.atic.sync import SyncClient, SyncSummary
+from mibot.atic.sync import SyncClient, SyncSummary, register_agent_with_server
 
 __all__ = [
     "ATICDatabase",
@@ -64,6 +65,7 @@ __all__ = [
     "SourceType",
     "SyncClient",
     "SyncSummary",
+    "default_atic_data_dir",
     "derive_anonymous_trader_id",
     "derive_pseudonymous_account_id",
     "evaluate_atic_pilot_readiness",
@@ -71,6 +73,7 @@ __all__ = [
     "import_backtest_csv",
     "import_journal_csv",
     "reconcile_deals_to_positions",
+    "register_agent_with_server",
     "render_pilot_report_markdown",
     "run_offline_online_sync_drill",
     "run_soak_test",

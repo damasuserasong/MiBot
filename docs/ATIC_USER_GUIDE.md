@@ -67,7 +67,9 @@ All remote sharing is **revoked by default**:
 - Backtest records are isolated with `source_type="backtest"` so they cannot contaminate live/demo trading statistics.
 
 ### C. Sync to a Central Ingestion Server (Optional Opt-In)
-1. Configure your server URL and per-installation `X-API-Key` in **Privacy, Consent & Sync** (or `run_atic.py setup --server <URL> --key <KEY>`).
+1. In **Privacy, Consent & Sync**, either:
+   - Enter your **Server URL** and **Invite Code** and click **Register Device** (or `python run_atic.py setup --server <URL> --invite-code <CODE>`), **or**
+   - Enter your **Server URL** and pre-issued **API Key** and click **Save Server Config**.
 2. Explicitly grant `shared_training` (and optionally `journal_sharing` / `backtest_sharing`).
 3. Click **Sync Pending Now** (or `python run_atic.py sync`). If offline, records remain queued safely in SQLite until acknowledged.
 

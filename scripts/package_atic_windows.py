@@ -178,6 +178,58 @@ def build_pyinstaller_bundle(output_dir: Path, *, version: str = "0.1.0", repo_r
     return bundle_dir
 
 
+def _find_inno_setup_compiler() -> Path | None:
+    """Locate Inno Setup 6 compiler (ISCC.exe) if installed on Windows."""
+    on_path = shutil.which("ISCC") or shutil.which("ISCC.exe")
+    if on_path:
+        return Path(on_path)
+    candidates = (
+        Path(r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"),
+        Path(r"C:\Program Files\Inno Setup 6\ISCC.exe"),
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def build_inno_installer(
+    output_dir: Path,
+    *,
+    version: str = "0.1.0",
+    repo_root: Path = _ROOT,
+) -> Path:
+    """Compile dist/MiBot-ATIC into a per-user Windows Setup.exe using Inno Setup 6."""
+    iscc = _find_inno_setup_compiler()
+    if iscc is None:
+        raise RuntimeError(
+            "Inno Setup 6 compiler (ISCC.exe) not found. Install Inno Setup 6 or omit --build-installer."
+        )
+    iss_path = repo_root / "packaging" / "atic_installer.iss"
+    if not iss_path.is_file():
+        raise FileNotFoundError(f"Missing Inno Setup script: {iss_path}")
+
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        str(iscc),
+        f"/DAppVersion={version}",
+        f"/O{out_dir.resolve()}",
+        str(iss_path),
+    ]
+    subprocess.run(cmd, check=True, cwd=str(repo_root))
+
+    setup_exe = out_dir / f"MiBot-ATIC-Setup-{version}.exe"
+    if not setup_exe.is_file():
+        raise RuntimeError(f"Expected Inno Setup installer missing: {setup_exe}")
+    digest = _sha256_file(setup_exe)
+    (out_dir / f"MiBot-ATIC-Setup-{version}.exe.sha256").write_text(
+        f"{digest}  {setup_exe.name}\n",
+        encoding="utf-8",
+    )
+    return setup_exe
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build CLI argument parser for ATIC Windows packaging."""
     parser = argparse.ArgumentParser(
@@ -187,6 +239,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--mode", choices=("portable", "pyinstaller"), default="portable")
     parser.add_argument("--output-dir", type=Path, default=Path("dist"))
     parser.add_argument("--version", type=str, default="0.1.0")
+    parser.add_argument(
+        "--build-installer",
+        action="store_true",
+        help="With --mode pyinstaller, also compile a Windows Setup.exe via Inno Setup 6.",
+    )
     return parser
 
 
@@ -195,9 +252,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     try:
         if args.mode == "portable":
+            if args.build_installer:
+                raise ValueError("--build-installer requires --mode pyinstaller.")
             out = build_portable_bundle(args.output_dir, version=args.version)
         else:
             out = build_pyinstaller_bundle(args.output_dir, version=args.version)
+            if args.build_installer:
+                installer_path = build_inno_installer(args.output_dir, version=args.version)
+                print(f"Built Windows installer -> {installer_path}")
     except Exception as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

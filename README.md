@@ -168,9 +168,12 @@ flowchart LR
 4. **Run ATIC Phase 7 Pilot Verification & Build Windows Pilot Bundles (`run_atic_pilot.py`, `scripts/package_atic_windows.py`):**
    ```powershell
    python run_atic_pilot.py --soak-cycles 5 --poll-seconds 2 --verify-offline-sync --check-readiness --output-md reports\atic_pilot_readiness.md
-   python scripts\package_atic_windows.py --mode portable --output-dir dist
+   python scripts\package_atic_windows.py --mode pyinstaller --output-dir dist --version 0.1.0
    ```
-   (Use `--mode pyinstaller` after `pip install -e ".[packaging]"` to produce a standalone `MiBot-ATIC.exe` bundle.)
+   (Use `--mode portable` for a zero-build developer launcher bundle, or add `--build-installer` with `--mode pyinstaller` and Inno Setup 6 to compile `MiBot-ATIC-Setup-<version>.exe`.)
+
+5. **Deploy the Central ATIC Server & Private MiBot Core:**
+   Use [Dockerfile](Dockerfile), [render.yaml](render.yaml), or [railway.toml](railway.toml) for Tier 2 cloud hosting, and see the [Deployment Guide](docs/DEPLOYMENT.md) for the full 3-tier setup.
 
 ---
 
@@ -203,8 +206,11 @@ MiBot/
 ├── run_atic_gui.py                 # ATIC Desktop GUI launcher (Tkinter)
 ├── run_atic_pilot.py               # ATIC Phase 7 soak test, sync drill & Section 18 readiness gate
 ├── run_atic_server.py              # ATIC FastAPI ingestion server & dataset prep CLI
-├── packaging/                      # PyInstaller specs for Windows desktop distribution
+├── packaging/                      # PyInstaller specs & Inno Setup installer script
 ├── scripts/                        # Packaging & release verification scripts (package_atic_windows.py)
+├── Dockerfile                      # Non-root container image for central ATIC FastAPI server
+├── render.yaml                     # Render Blueprint with persistent /var/data/atic disk
+├── railway.toml                    # Railway Dockerfile deploy + healthcheck config
 ├── trade_journal_template.csv      # Canonical 24-column trader journal template
 ├── economic_calendar_template.csv  # Macroeconomic news blackout calendar template
 ├── src/mibot/                      # Core packages (data, intelligence, signals, risk,
@@ -218,6 +224,7 @@ MiBot/
 ## Documentation
 
 - [Architecture Specification](docs/ARCHITECTURE.md)
+- [Production Deployment & Distribution Guide](docs/DEPLOYMENT.md)
 - [ATIC Trader User Guide](docs/ATIC_USER_GUIDE.md)
 - [Project Change Log](CHANGELOG.md)
 

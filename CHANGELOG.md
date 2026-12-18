@@ -1,5 +1,17 @@
 # Change Log: AI Trading Model
 
+## 2026-12-18: Deployment & Trader Onboarding Package (Invite Registration, Docker/PaaS, Inno Setup)
+
+**Done**
+- Added frozen-executable per-user data path resolution (`default_atic_data_dir()` in `src/mibot/atic/privacy.py` -> `%LOCALAPPDATA%\MiBot-ATIC\data` when packaged) and one-click Invite-Code registration (`register_agent_with_server()` in `src/mibot/atic/sync.py`, `ATICGuiController.register_with_invite_code()` + `Register Device` button in `src/mibot/atic/gui.py`, `--invite-code` in `src/mibot/atic/cli.py`).
+- Added cloud-ready environment defaults (`build_server_parser()` honoring `PORT`, `ATIC_HOST`, `ATIC_DB_PATH` in `src/mibot/atic_server/app.py`) plus `Dockerfile`, `.dockerignore`, `render.yaml`, and `railway.toml`.
+- Added Windows Inno Setup 6 installer script (`packaging/atic_installer.iss`) and wired `--build-installer` into `scripts/package_atic_windows.py`.
+- Added `docs/DEPLOYMENT.md` covering 3-tier deployment (Standalone Trader Edge, Cloud Ingestion API, Private MiBot Core) and updated `README.md` and `docs/ATIC_USER_GUIDE.md`.
+- Added end-to-end tests in `tests/test_atic_deployment_and_onboarding.py`.
+
+**Next**
+- Build `MiBot-ATIC.exe` (or `MiBot-ATIC-Setup-0.1.0.exe`) via `scripts/package_atic_windows.py --mode pyinstaller` when distributing to traders, deploy Tier 2 via Render/Railway/Docker with `ATIC_ADMIN_REGISTRATION_KEY`, and accumulate forward demo data on Tier 3.
+
 ## 2026-12-17: ATIC Phase 7 — Resilience Hardening, Demo Soak Testing, Pilot Readiness Gate, and Windows Packaging
 
 **Done**

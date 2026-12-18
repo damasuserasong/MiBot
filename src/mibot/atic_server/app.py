@@ -195,15 +195,23 @@ def create_atic_app(
     return app
 
 
-def run_server(argv: Sequence[str] | None = None) -> int:
-    """CLI entry point to start the ATIC ingestion API or export Parquet snapshots."""
+def build_server_parser() -> argparse.ArgumentParser:
+    """Build CLI argument parser for the central ATIC FastAPI server and dataset tools."""
+    default_host = os.environ.get("ATIC_HOST", "127.0.0.1")
+    raw_port = os.environ.get("PORT") or os.environ.get("ATIC_PORT") or "8095"
+    try:
+        default_port = int(raw_port)
+    except ValueError:
+        default_port = 8095
+    default_db_path = Path(os.environ.get("ATIC_DB_PATH", "data/atic/central_ingestion.db"))
+
     parser = argparse.ArgumentParser(
         prog="run_atic_server.py",
         description="Run the central ATIC FastAPI ingestion server or export Parquet datasets.",
     )
-    parser.add_argument("--host", type=str, default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8095)
-    parser.add_argument("--db-path", type=Path, default=Path("data/atic/central_ingestion.db"))
+    parser.add_argument("--host", type=str, default=default_host)
+    parser.add_argument("--port", type=int, default=default_port)
+    parser.add_argument("--db-path", type=Path, default=default_db_path)
     parser.add_argument(
         "--export-parquet",
         type=Path,
@@ -239,7 +247,12 @@ def run_server(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="Include simulated backtest trades in prepared_trades.parquet (excluded by default).",
     )
-    args = parser.parse_args(list(argv) if argv is not None else None)
+    return parser
+
+
+def run_server(argv: Sequence[str] | None = None) -> int:
+    """CLI entry point to start the ATIC ingestion API or export Parquet snapshots."""
+    args = build_server_parser().parse_args(list(argv) if argv is not None else None)
 
     admin_key = os.environ.get("ATIC_ADMIN_REGISTRATION_KEY", "").strip() or None
     if args.export_parquet is not None:

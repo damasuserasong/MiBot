@@ -10,13 +10,13 @@ from typing import Any, Sequence
 from mibot.atic.database import ATICDatabase
 from mibot.atic.importers import import_backtest_csv, import_journal_csv
 from mibot.atic.mt5_collector import ATICMT5Collector
-from mibot.atic.privacy import ATICIdentityConfig, ConsentManager
+from mibot.atic.privacy import ATICIdentityConfig, ConsentManager, default_atic_data_dir
 from mibot.atic.reconciler import export_positions_to_journal_df
 from mibot.atic.schemas import ConsentScope, ConsentStatus
-from mibot.atic.sync import SyncClient
+from mibot.atic.sync import SyncClient, register_agent_with_server
 from mibot.config import MT5Credentials, load_dotenv_file
 
-DEFAULT_ATIC_DIR = Path("data/atic")
+DEFAULT_ATIC_DIR = default_atic_data_dir()
 
 _SCOPE_LABELS: tuple[tuple[ConsentScope, str, str], ...] = (
     (
@@ -109,6 +109,34 @@ class ATICGuiController:
             "gui",
             f"Updated server configuration (target={self.ident.server_url or 'offline'}).",
         )
+
+    def register_with_invite_code(
+        self,
+        server_url: str,
+        invite_code: str = "",
+        *,
+        timeout_seconds: float = 10.0,
+        http_session: Any | None = None,
+    ) -> dict[str, Any]:
+        """Register this device using an invite code and persist the issued API key."""
+        clean_url = server_url.strip().rstrip("/")
+        result = register_agent_with_server(
+            clean_url,
+            trader_id=self.ident.trader_id,
+            agent_id=self.ident.agent_id,
+            invite_code=invite_code,
+            timeout_seconds=timeout_seconds,
+            http_session=http_session,
+        )
+        self.ident.server_url = clean_url
+        self.ident.api_key = str(result["api_key"])
+        self.ident.save(self.cfg_path)
+        self.db.log_event(
+            "INFO",
+            "gui",
+            f"Registered device with central server (target={clean_url}).",
+        )
+        return result
 
     def set_consent(
         self,
@@ -265,6 +293,7 @@ class ATICDesktopApp:
 
         self._server_url_var = tk.StringVar()
         self._api_key_var = tk.StringVar()
+        self._invite_code_var = tk.StringVar()
         self._consent_vars: dict[ConsentScope, tk.BooleanVar] = {
             scope: tk.BooleanVar(value=False) for scope, _, _ in _SCOPE_LABELS
         }
@@ -486,12 +515,19 @@ class ATICDesktopApp:
         ttk.Entry(sync_frame, textvariable=self._server_url_var, width=54).grid(
             row=0, column=1, sticky=tk.EW, padx=6, pady=3
         )
-        ttk.Label(sync_frame, text="API Key:").grid(row=1, column=0, sticky=tk.W, pady=3)
-        ttk.Entry(sync_frame, textvariable=self._api_key_var, width=54, show="*").grid(
+        ttk.Label(sync_frame, text="Invite Code:").grid(row=1, column=0, sticky=tk.W, pady=3)
+        ttk.Entry(sync_frame, textvariable=self._invite_code_var, width=54, show="*").grid(
             row=1, column=1, sticky=tk.EW, padx=6, pady=3
         )
+        ttk.Label(sync_frame, text="API Key:").grid(row=2, column=0, sticky=tk.W, pady=3)
+        ttk.Entry(sync_frame, textvariable=self._api_key_var, width=54, show="*").grid(
+            row=2, column=1, sticky=tk.EW, padx=6, pady=3
+        )
         sync_btns = ttk.Frame(sync_frame)
-        sync_btns.grid(row=2, column=1, sticky=tk.W, padx=6, pady=(6, 2))
+        sync_btns.grid(row=3, column=1, sticky=tk.W, padx=6, pady=(6, 2))
+        ttk.Button(sync_btns, text="Register Device", command=self._on_register_device).pack(
+            side=tk.LEFT, padx=(0, 8)
+        )
         ttk.Button(sync_btns, text="Save Server Config", command=self._on_save_server).pack(
             side=tk.LEFT, padx=(0, 8)
         )
@@ -681,6 +717,18 @@ class ATICDesktopApp:
             self._messagebox.showerror("Consent Error", str(exc))
             self.refresh()
 
+    def _on_register_device(self) -> None:
+        try:
+            self.controller.register_with_invite_code(
+                self._server_url_var.get(),
+                self._invite_code_var.get(),
+            )
+            self._invite_code_var.set("")
+            self.refresh()
+            self._status_bar_var.set("Registered device and saved API key.")
+        except Exception as exc:
+            self._messagebox.showerror("Registration Error", str(exc))
+
     def _on_save_server(self) -> None:
         try:
             self.controller.update_server_config(
@@ -736,8 +784,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--atic-dir",
         type=Path,
-        default=DEFAULT_ATIC_DIR,
-        help="Directory holding atic_config.json and atic.db (default: data/atic).",
+        default=default_atic_data_dir(),
+        help="Directory holding atic_config.json and atic.db.",
     )
     return parser
 

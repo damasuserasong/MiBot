@@ -12,14 +12,12 @@ from pathlib import Path
 from typing import Any
 
 import requests
-import uvicorn
 
 from mibot.atic.database import ATICDatabase, utc_now_iso
 from mibot.atic.mt5_collector import ATICMT5Collector
 from mibot.atic.privacy import ATICIdentityConfig, ConsentManager
 from mibot.atic.schemas import ConsentScope, ConsentStatus
 from mibot.atic.sync import SyncClient
-from mibot.atic_server.app import create_atic_app
 from mibot.config import MT5Credentials
 
 
@@ -218,7 +216,10 @@ def _find_free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def _start_ephemeral_server(db_path: Path) -> tuple[Any, uvicorn.Server, threading.Thread, str]:
+def _start_ephemeral_server(db_path: Path) -> tuple[Any, Any, threading.Thread, str]:
+    import uvicorn
+    from mibot.atic_server.app import create_atic_app
+
     app = create_atic_app(db_path=db_path)
     port = _find_free_port()
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))

@@ -8,9 +8,18 @@ import json
 import os
 from pathlib import Path
 import secrets
+import sys
 
 from mibot.atic.database import ATICDatabase
 from mibot.atic.schemas import ConsentScope, ConsentStatus
+
+
+def default_atic_data_dir() -> Path:
+    """Resolve safe per-user data path when packaged vs. local repo directory."""
+    if getattr(sys, "frozen", False):
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home())
+        return Path(base) / "MiBot-ATIC" / "data"
+    return Path("data/atic")
 
 
 def derive_anonymous_trader_id(salt: str) -> str:

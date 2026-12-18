@@ -20,6 +20,34 @@ _ENDPOINT_BY_TYPE: dict[str, str] = {
 }
 
 
+def register_agent_with_server(
+    server_url: str,
+    *,
+    trader_id: str,
+    agent_id: str,
+    invite_code: str | None = None,
+    timeout_seconds: float = 10.0,
+    http_session: Any | None = None,
+) -> dict[str, Any]:
+    """Register this local ATIC installation with the central server and return issued key."""
+    base = server_url.strip().rstrip("/")
+    if not base:
+        raise ValueError("Server URL is required for device registration.")
+    session = http_session if http_session is not None else requests.Session()
+    clean_invite = invite_code.strip() if invite_code and invite_code.strip() else None
+    resp = session.post(
+        f"{base}/v1/agents/register",
+        json={
+            "trader_id": trader_id,
+            "agent_id": agent_id,
+            "admin_key": clean_invite,
+        },
+        timeout=timeout_seconds,
+    )
+    resp.raise_for_status()
+    return dict(resp.json())
+
+
 @dataclass(frozen=True)
 class SyncSummary:
     """Result of draining pending ATIC sync_queue batches."""

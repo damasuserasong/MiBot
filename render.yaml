@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: mibot-atic-server
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    plan: starter
+    disk:
+      name: atic-data
+      mountPath: /var/data/atic
+      sizeGB: 5
+    envVars:
+      - key: ATIC_HOST
+        value: "0.0.0.0"
+      - key: ATIC_DB_PATH
+        value: /var/data/atic/central_ingestion.db
+      - key: ATIC_ADMIN_REGISTRATION_KEY
+        sync: false

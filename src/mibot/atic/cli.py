@@ -11,15 +11,15 @@ from typing import Sequence
 from mibot.atic.database import ATICDatabase
 from mibot.atic.importers import import_backtest_csv, import_journal_csv
 from mibot.atic.mt5_collector import ATICMT5Collector
-from mibot.atic.privacy import ATICIdentityConfig, ConsentManager
+from mibot.atic.privacy import ATICIdentityConfig, ConsentManager, default_atic_data_dir
 from mibot.atic.reconciler import export_positions_to_journal_df
 from mibot.atic.schemas import ConsentScope, ConsentStatus
-from mibot.atic.sync import SyncClient
+from mibot.atic.sync import SyncClient, register_agent_with_server
 from mibot.config import MT5Credentials, load_dotenv_file
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_ATIC_DIR = Path("data/atic")
+DEFAULT_ATIC_DIR = default_atic_data_dir()
 
 
 def _open_store_and_identity(
@@ -55,6 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_setup = sub.add_parser("setup", help="Initialize device identity and optional server target.")
     p_setup.add_argument("--server", type=str, default="")
     p_setup.add_argument("--key", type=str, default="")
+    p_setup.add_argument("--invite-code", type=str, default="")
     p_setup.add_argument("--grant-local", action="store_true")
 
     p_consent = sub.add_parser("consent", help="Grant or revoke a granular ATIC consent scope.")
@@ -113,6 +114,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ident.api_key = args.key
         else:
             ident = ATICIdentityConfig.create_new(server_url=args.server, api_key=args.key)
+        if ident.server_url and args.invite_code and not ident.api_key:
+            reg = register_agent_with_server(
+                ident.server_url,
+                trader_id=ident.trader_id,
+                agent_id=ident.agent_id,
+                invite_code=args.invite_code,
+            )
+            ident.api_key = str(reg["api_key"])
         ident.save(cfg_path)
         db = ATICDatabase(atic_dir / "atic.db")
         try:
