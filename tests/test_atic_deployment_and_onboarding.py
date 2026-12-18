@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -166,6 +167,31 @@ class ATICDeploymentAndOnboardingTests(unittest.TestCase):
         self.assertIn("MiBot-ATIC.exe", iss_text)
 
         self.assertTrue((_ROOT_DIR / "docs" / "DEPLOYMENT.md").is_file())
+
+    def test_atic_and_server_import_without_sklearn(self) -> None:
+        script = (
+            "import sys\n"
+            "class _BlockML:\n"
+            "    def find_spec(self, fullname, path=None, target=None):\n"
+            "        if fullname.split('.')[0] in {'sklearn', 'lightgbm', 'MetaTrader5'}:\n"
+            "            raise ModuleNotFoundError(f'Blocked {fullname}')\n"
+            "        return None\n"
+            "sys.meta_path.insert(0, _BlockML())\n"
+            "import mibot.atic\n"
+            "from mibot.atic_server.app import create_atic_app\n"
+            "import mibot.atic_server.dataset_prep\n"
+            "print('OK')\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=str(_ROOT_DIR),
+            env={**os.environ, "PYTHONPATH": str(_SRC_DIR)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
+        self.assertIn("OK", proc.stdout)
 
 
 if __name__ == "__main__":

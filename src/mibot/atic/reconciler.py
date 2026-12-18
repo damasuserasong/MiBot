@@ -10,10 +10,14 @@ import pandas as pd
 
 from mibot.atic.database import ATICDatabase, utc_now_iso
 from mibot.atic.schemas import EventType, ReconciledPosition, SourceType
-from mibot.backtest.engine import infer_pip_size
 from mibot.data.cleaning import classify_forex_session
 from mibot.journal.schema import JOURNAL_COLUMNS, MISTAKE_TAXONOMY
 from mibot.journal.validator import validate_journal
+
+
+def _infer_pip_size(symbol: str) -> float:
+    """Infer standard FX pip size locally without importing backtest/ML engines."""
+    return 0.01 if "JPY" in symbol.upper() else 0.0001
 
 
 def reconcile_deals_to_positions(
@@ -160,7 +164,7 @@ def export_positions_to_journal_df(
         take_profit = float(row["take_profit"]) if row["take_profit"] is not None else None
         initial_vol = float(row["initial_volume"])
 
-        pip_size = infer_pip_size(symbol)
+        pip_size = _infer_pip_size(symbol)
         pnl_pips: float | None = None
         if exit_price is not None:
             diff = (exit_price - entry_price) if direction == "long" else (entry_price - exit_price)

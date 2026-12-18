@@ -10,7 +10,6 @@ from typing import Any, Sequence
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from mibot.atic_server.dataset_prep import prepare_atic_training_dataset
 from mibot.atic_server.service import (
     AuthenticatedAgent,
     BatchValidationError,
@@ -266,6 +265,8 @@ def run_server(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.prepare_dataset is not None:
+        from mibot.atic_server.dataset_prep import prepare_atic_training_dataset
+
         prep = prepare_atic_training_dataset(
             args.prepare_dataset,
             args.prepare_output,

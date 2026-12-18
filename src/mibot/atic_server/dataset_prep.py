@@ -14,7 +14,6 @@ import pandas as pd
 
 from mibot.atic.schemas import EventType
 from mibot.atic_server.store import utc_now_iso
-from mibot.backtest.engine import infer_pip_size
 from mibot.data.cleaning import add_baseline_features, classify_forex_session, clean_ohlcv
 from mibot.data.storage import load_ohlcv
 from mibot.intelligence.regime import classify_market_regime
@@ -27,6 +26,11 @@ from mibot.journal.schema import (
     VALID_SOURCE_TYPES,
 )
 from mibot.journal.validator import validate_journal
+
+
+def _infer_pip_size(symbol: str) -> float:
+    """Infer standard FX pip size locally without importing backtest/ML engines."""
+    return 0.01 if "JPY" in symbol.upper() else 0.0001
 
 _MARKET_FEATURE_COLS: tuple[str, ...] = (
     "atr",
@@ -222,7 +226,7 @@ def _reconcile_snapshot_trade_events(
         avg_exit = exit_weighted / exit_vol_sum
         clean_sl = _sanitize_sl_for_journal(direction, avg_entry, stop_loss)
 
-        pip_size = infer_pip_size(symbol)
+        pip_size = _infer_pip_size(symbol)
         diff = (avg_exit - avg_entry) if direction == "long" else (avg_entry - avg_exit)
         pnl_pips = diff / pip_size
         net_pnl = realized_profit + total_comm + total_swap
@@ -295,7 +299,7 @@ def _map_journal_snapshot_row(row: dict[str, Any], index: int) -> dict[str, Any]
     volume = _opt_float(row.get("volume"))
     pos_size = round(volume, 2) if volume is not None and volume > 0.0 else None
 
-    pip_size = infer_pip_size(symbol)
+    pip_size = _infer_pip_size(symbol)
     pnl_pips: float | None = None
     if exit_price is not None and exit_price > 0.0:
         diff = (exit_price - entry_price) if direction == "long" else (entry_price - exit_price)
