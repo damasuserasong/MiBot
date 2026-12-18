@@ -1,4 +1,4 @@
-# MiBot & ATIC — AI Trading Research & Trader Intelligence Platform
+# MiBot & ATIC - AI Trading Research & Trader Intelligence Platform
 
 [![CI](https://github.com/damasuserasong/MiBot/actions/workflows/ci.yml/badge.svg)](https://github.com/damasuserasong/MiBot/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
