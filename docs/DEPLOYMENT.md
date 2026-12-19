@@ -63,6 +63,22 @@ Terminate HTTPS in front of port `8095` using Caddy, Nginx, or a cloud load bala
 2. Attach a persistent volume mounted at `/var/data/atic`.
 3. Set service environment variables: `ATIC_HOST=0.0.0.0`, `ATIC_DB_PATH=/var/data/atic/central_ingestion.db`, and `ATIC_ADMIN_REGISTRATION_KEY=<your-invite-secret>`.
 
+### Persistent PostgreSQL Storage (Supabase + Render Free)
+When hosting `mibot-atic-server` on **Render Free tier**, the local container disk resets whenever the service sleeps or redeploys. Set **`ATIC_DATABASE_URL`** (or standard `DATABASE_URL`) to a PostgreSQL URI so all registered agents, consent states, ingested records, and audit logs persist across restarts at \$0:
+
+1. In Supabase Dashboard (**Connect** → **Session Pooler** or **Transaction Pooler** — choose the **IPv4-compatible Pooler URI**, port `5432` or `6543`, not the IPv6-only direct URI).
+2. Add `ATIC_DATABASE_URL` in Render → **Environment** (`https://dashboard.render.com/web/srv-dcigbmrl550s738s2h7g`) and paste the URI (keep the password private; never commit it).
+3. After Render redeploys, open `/health` — it should report:
+   ```json
+   {"status":"ok","service":"atic_ingestion","storage":"postgres"}
+   ```
+4. Export consented training snapshots directly from PostgreSQL anytime using `--database-url`:
+   ```powershell
+   python run_atic_server.py --database-url "$env:ATIC_DATABASE_URL" --export-parquet data\atic\snapshots
+   ```
+
+The standalone Windows desktop app (`MiBot-ATIC.exe`) connects only over HTTPS to the ingestion API and **does not require any rebuild** when switching the server backend from SQLite to PostgreSQL.
+
 ---
 
 ## Tier 3: Running Private MiBot Core (Private Windows VPS)

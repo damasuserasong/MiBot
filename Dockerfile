@@ -16,7 +16,7 @@ COPY pyproject.toml README.md run_atic_server.py ./
 COPY src ./src
 
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir ".[parquet,atic]"
+    && pip install --no-cache-dir ".[parquet,atic,atic-server]"
 
 USER atic
 

@@ -16,10 +16,13 @@ services:
         value: /var/data/atic/central_ingestion.db
       - key: ATIC_ADMIN_REGISTRATION_KEY
         sync: false
+      - key: ATIC_DATABASE_URL
+        sync: false
 
   - type: web
-    name: mibot-portal
+    name: mibot-web
     runtime: static
-    staticPublishPath: ./site
+    rootDir: site
+    staticPublishPath: ./
     buildCommand: echo static-site-ready
     autoDeploy: true

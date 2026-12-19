@@ -53,10 +53,11 @@ class DeletionRequest(BaseModel):
 def create_atic_app(
     *,
     db_path: Path = Path("data/atic/central_ingestion.db"),
+    database_url: str | None = None,
     admin_registration_key: str | None = None,
 ) -> FastAPI:
     """Create a configured FastAPI ingestion server backed by CentralIngestionStore."""
-    store = CentralIngestionStore(db_path)
+    store = CentralIngestionStore(db_path, database_url=database_url)
     service = CentralIngestionService(
         store,
         admin_registration_key=admin_registration_key,
@@ -102,8 +103,8 @@ def create_atic_app(
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def root() -> HTMLResponse:
         portal_url = html.escape(
-            os.environ.get("ATIC_PORTAL_URL", "https://mibot-portal.onrender.com").strip()
-            or "https://mibot-portal.onrender.com",
+            os.environ.get("ATIC_PORTAL_URL", "https://mibot-web.onrender.com").strip()
+            or "https://mibot-web.onrender.com",
             quote=True,
         )
         page = f"""<!DOCTYPE html>
@@ -159,7 +160,7 @@ def create_atic_app(
 
     @app.get("/health")
     def health() -> dict[str, str]:
-        return {"status": "ok", "service": "atic_ingestion"}
+        return {"status": "ok", "service": "atic_ingestion", "storage": store.backend}
 
     @app.get("/v1/stats")
     def stats() -> dict[str, Any]:
@@ -270,6 +271,9 @@ def build_server_parser() -> argparse.ArgumentParser:
     except ValueError:
         default_port = 8095
     default_db_path = Path(os.environ.get("ATIC_DB_PATH", "data/atic/central_ingestion.db"))
+    default_database_url = (
+        os.environ.get("ATIC_DATABASE_URL") or os.environ.get("DATABASE_URL") or ""
+    ).strip() or None
 
     parser = argparse.ArgumentParser(
         prog="run_atic_server.py",
@@ -278,6 +282,12 @@ def build_server_parser() -> argparse.ArgumentParser:
     parser.add_argument("--host", type=str, default=default_host)
     parser.add_argument("--port", type=int, default=default_port)
     parser.add_argument("--db-path", type=Path, default=default_db_path)
+    parser.add_argument(
+        "--database-url",
+        type=str,
+        default=default_database_url,
+        help="Optional PostgreSQL connection URI (overrides SQLite --db-path).",
+    )
     parser.add_argument(
         "--export-parquet",
         type=Path,
@@ -322,7 +332,7 @@ def run_server(argv: Sequence[str] | None = None) -> int:
 
     admin_key = os.environ.get("ATIC_ADMIN_REGISTRATION_KEY", "").strip() or None
     if args.export_parquet is not None:
-        store = CentralIngestionStore(args.db_path)
+        store = CentralIngestionStore(args.db_path, database_url=args.database_url)
         try:
             svc = CentralIngestionService(store, admin_registration_key=admin_key)
             snap_dir = svc.export_versioned_parquet(args.export_parquet)
@@ -350,6 +360,10 @@ def run_server(argv: Sequence[str] | None = None) -> int:
 
     import uvicorn
 
-    app = create_atic_app(db_path=args.db_path, admin_registration_key=admin_key)
+    app = create_atic_app(
+        db_path=args.db_path,
+        database_url=args.database_url,
+        admin_registration_key=admin_key,
+    )
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
