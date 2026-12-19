@@ -1,0 +1,141 @@
+/* MiBot & ATIC Unified Design Tokens — v1.1 (WCAG 2.1 AA) */
+
+:root {
+  /* Core board palette */
+  --deep-emerald: #133A29;
+  --emerald-logo-bg: #0A2B25;
+  --mibot-logo-bg: #0A2B25;
+  --atic-logo-bg: #093226;
+  --forest-green: #1D5940;
+  --forest-green-hover: #164632;
+  --intelligence-green: #2E8B62;
+  --soft-mint: #B8E3CE;
+  --graphite: #151B19;
+  --dark-slate: #202A26;
+  --slate: #52615A;
+  --cloud-white: #F6F8F6;
+  --pure-white: #FFFFFF;
+  --border-grey: #DCE4DE;
+
+  /* Accessible extensions */
+  --mint-400: #4FB88A;
+  --mint-400-hover: #64C69B;
+  --mint-50: #EAF4EE;
+  --control-edge-light: #7A8B82;
+  --control-edge-dark: #7E9187;
+
+  /* Status palette (meaningful states only) */
+  --status-success: #23845B;
+  --status-success-bg: #E7F5EE;
+  --status-success-text: #134F36;
+  --status-warning-line: #C98A1B;
+  --status-warning-bg: #FCF4E4;
+  --status-warning-text: #7A4F00;
+  --status-error-line: #B4342D;
+  --status-error-bg: #FDECEC;
+  --status-error-text: #9C2A24;
+  --status-info-line: #4786B8;
+  --status-info-bg: #EBF3FA;
+  --status-info-text: #23537B;
+
+  /* Semantic tokens — Light theme (default) */
+  --bg: var(--cloud-white);
+  --surface: var(--pure-white);
+  --surface-soft: var(--mint-50);
+  --text: var(--graphite);
+  --text-muted: var(--slate);
+  --border: var(--border-grey);
+  --control-border: var(--control-edge-light);
+  --primary: var(--forest-green);
+  --primary-hover: var(--forest-green-hover);
+  --primary-text: var(--pure-white);
+  --accent: var(--intelligence-green);
+  --link: var(--forest-green);
+  --focus-ring: var(--intelligence-green);
+
+  /* Persistent dark brand zones */
+  --hero-bg: var(--deep-emerald);
+  --hero-surface: #0E2B1E;
+  --hero-text: var(--pure-white);
+  --hero-muted: #D2E7DC;
+  --hero-cta-bg: var(--mint-400);
+  --hero-cta-hover: var(--mint-400-hover);
+  --hero-cta-text: var(--deep-emerald);
+  --hero-border: rgba(184, 227, 206, 0.24);
+
+  /* Typography */
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Spacing, radii & motion */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 16px;
+  --space-4: 24px;
+  --space-5: 32px;
+  --space-6: 48px;
+  --space-7: 64px;
+  --space-8: 88px;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --max-width: 1120px;
+  --shadow-sm: 0 1px 3px rgba(19, 58, 41, 0.06);
+  --shadow-md: 0 10px 28px rgba(19, 58, 41, 0.1);
+  --transition: 180ms ease;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: var(--graphite);
+    --surface: var(--dark-slate);
+    --surface-soft: #192420;
+    --text: #EEF3F0;
+    --text-muted: #B6C5BD;
+    --border: #2F3E38;
+    --control-border: var(--control-edge-dark);
+    --primary: var(--mint-400);
+    --primary-hover: var(--mint-400-hover);
+    --primary-text: var(--deep-emerald);
+    --accent: var(--soft-mint);
+    --link: var(--soft-mint);
+    --focus-ring: var(--mint-400);
+    --status-success-bg: #133326;
+    --status-success-text: #B8E3CE;
+    --status-warning-bg: #36280E;
+    --status-warning-text: #F7D388;
+    --status-error-bg: #391A1A;
+    --status-error-text: #F5B4B0;
+    --status-info-bg: #152B3C;
+    --status-info-text: #B6D8F2;
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: var(--graphite);
+  --surface: var(--dark-slate);
+  --surface-soft: #192420;
+  --text: #EEF3F0;
+  --text-muted: #B6C5BD;
+  --border: #2F3E38;
+  --control-border: var(--control-edge-dark);
+  --primary: var(--mint-400);
+  --primary-hover: var(--mint-400-hover);
+  --primary-text: var(--deep-emerald);
+  --accent: var(--soft-mint);
+  --link: var(--soft-mint);
+  --focus-ring: var(--mint-400);
+  --status-success-bg: #133326;
+  --status-success-text: #B8E3CE;
+  --status-warning-bg: #36280E;
+  --status-warning-text: #F7D388;
+  --status-error-bg: #391A1A;
+  --status-error-text: #F5B4B0;
+  --status-info-bg: #152B3C;
+  --status-info-text: #B6D8F2;
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+}

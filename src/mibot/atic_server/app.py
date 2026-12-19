@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import html
 import os
 from pathlib import Path
 from typing import Any, Sequence
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from mibot.atic_server.service import (
@@ -61,6 +64,12 @@ def create_atic_app(
     app = FastAPI(title="MiBot ATIC Ingestion API", version="1.0.0")
     app.state.store = store
     app.state.service = service
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_methods=["GET", "OPTIONS"],
+        allow_headers=["*"],
+    )
 
     @app.middleware("http")
     async def enforce_max_body_size(request: Request, call_next: Any) -> Response:
@@ -89,6 +98,64 @@ def create_atic_app(
             return service.authenticate(x_api_key)
         except IngestionAuthError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    def root() -> HTMLResponse:
+        portal_url = html.escape(
+            os.environ.get("ATIC_PORTAL_URL", "https://mibot-portal.onrender.com").strip()
+            or "https://mibot-portal.onrender.com",
+            quote=True,
+        )
+        page = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MiBot ATIC Ingestion API</title>
+  <style>
+    body {{
+      margin: 0; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #133A29; color: #FFFFFF; min-height: 100vh;
+      display: flex; align-items: center; justify-content: center; padding: 24px;
+    }}
+    main {{
+      max-width: 600px; width: 100%; background: #0E2B1E;
+      border: 1px solid rgba(184, 227, 206, 0.25); border-radius: 16px; padding: 32px;
+    }}
+    .pill {{
+      display: inline-block; padding: 4px 12px; border-radius: 999px;
+      background: rgba(184, 227, 206, 0.14); color: #B8E3CE;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+    }}
+    h1 {{ margin: 14px 0 8px; font-size: 28px; line-height: 1.2; }}
+    p {{ color: #D2E7DC; line-height: 1.6; margin: 0 0 20px; }}
+    .links {{ display: flex; flex-wrap: wrap; gap: 10px; }}
+    a {{
+      display: inline-block; padding: 10px 16px; border-radius: 10px;
+      text-decoration: none; font-weight: 600; font-size: 14px;
+    }}
+    .primary {{ background: #4FB88A; color: #133A29; }}
+    .secondary {{ border: 1px solid rgba(184, 227, 206, 0.4); color: #FFFFFF; }}
+    .note {{ margin-top: 22px; font-size: 12px; color: #B8E3CE; }}
+  </style>
+</head>
+<body>
+  <main>
+    <span class="pill">READ-ONLY INGESTION API • v1.0.0</span>
+    <h1>MiBot ATIC Ingestion API</h1>
+    <p>Backend REST endpoint for opt-in, anonymized synchronization from the standalone ATIC Windows Desktop Collector. Remote sharing is revoked by default and broker passwords are never uploaded.</p>
+    <div class="links">
+      <a class="primary" href="{portal_url}">Visit Web Portal</a>
+      <a class="secondary" href="/docs">Swagger API Docs</a>
+      <a class="secondary" href="/health">Health JSON</a>
+      <a class="secondary" href="/v1/stats">Stats JSON</a>
+      <a class="secondary" href="https://github.com/damasuserasong/MiBot/releases">Downloads</a>
+    </div>
+    <p class="note">Paste this server base URL into MiBot-ATIC.exe under Privacy, Consent &amp; Sync.</p>
+  </main>
+</body>
+</html>"""
+        return HTMLResponse(content=page, status_code=200)
 
     @app.get("/health")
     def health() -> dict[str, str]:

@@ -208,6 +208,7 @@ MiBot/
 ├── run_atic_server.py              # ATIC FastAPI ingestion server & dataset prep CLI
 ├── packaging/                      # PyInstaller specs & Inno Setup installer script
 ├── scripts/                        # Packaging & release verification scripts (package_atic_windows.py)
+├── site/                           # Always-on static web portal (landing, download & docs hub)
 ├── Dockerfile                      # Non-root container image for central ATIC FastAPI server
 ├── render.yaml                     # Render Blueprint with persistent /var/data/atic disk
 ├── railway.toml                    # Railway Dockerfile deploy + healthcheck config
@@ -224,6 +225,7 @@ MiBot/
 ## Documentation
 
 - [Architecture Specification](docs/ARCHITECTURE.md)
+- [Brand Guidelines (v1.1)](docs/BRAND_GUIDELINES.md)
 - [Production Deployment & Distribution Guide](docs/DEPLOYMENT.md)
 - [ATIC Trader User Guide](docs/ATIC_USER_GUIDE.md)
 - [Project Change Log](CHANGELOG.md)

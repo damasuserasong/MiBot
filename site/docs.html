@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Product Documentation — MiBot &amp; ATIC</title>
+  <meta name="description" content="Complete user and technical documentation for ATIC Desktop App, ATIC CLI, Ingestion API, MiBot research engines, risk governance, and paper trading.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="brand-tokens.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand-link" href="index.html" aria-label="MiBot Home">
+        <img class="nav-logo" src="assets/logos/mibot-horizontal-on-dark.png" alt="MiBot — AI Trading Intelligence">
+      </a>
+
+      <nav aria-label="Primary navigation">
+        <ul class="nav-links" id="primary-nav">
+          <li><a href="index.html">Products</a></li>
+          <li><a href="index.html#ecosystem">ATIC</a></li>
+          <li><a href="docs.html" aria-current="page">Documentation</a></li>
+          <li><a href="index.html#research">Research</a></li>
+          <li><a href="download.html">Download</a></li>
+        </ul>
+      </nav>
+
+      <div class="nav-actions">
+        <button class="icon-btn" id="theme-toggle" type="button" aria-label="Toggle light or dark theme">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+          </svg>
+        </button>
+        <a class="btn btn-hero-primary btn-sm" href="download.html">Download ATIC</a>
+        <button class="icon-btn menu-toggle" id="menu-toggle" type="button" aria-controls="primary-nav" aria-expanded="false" aria-label="Toggle navigation menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="hero hero-compact">
+      <div class="container">
+        <div class="eyebrow">User &amp; Technical Reference</div>
+        <h1>Product <span class="highlight">Documentation</span></h1>
+        <p class="hero-lead">Learn how to install and operate ATIC safely, understand privacy and consent defaults, and run every subsystem across MiBot.</p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container docs-layout">
+        <aside class="docs-sidebar" aria-label="Documentation sections">
+          <label for="docs-search" class="mono" style="display:block;font-size:0.75rem;margin-bottom:6px;color:var(--text-muted);">FILTER DOCS</label>
+          <input class="search-input" id="docs-search" type="search" placeholder="Search commands, privacy, ML…">
+          <ul class="docs-nav">
+            <li><a href="#architecture">1. Ecosystem &amp; 3-Tier Architecture</a></li>
+            <li><a href="#atic-gui">2. ATIC Desktop App &amp; Privacy</a></li>
+            <li><a href="#atic-cli">3. ATIC CLI &amp; Pilot Verification</a></li>
+            <li><a href="#mibot-data">4. MiBot Data &amp; 6-State Regimes</a></li>
+            <li><a href="#mibot-strategies">5. Strategies, ML &amp; Backtesting</a></li>
+            <li><a href="#mibot-risk">6. Mistake Priors &amp; RiskManager</a></li>
+            <li><a href="#paper-api">7. Paper Runner, Dashboard &amp; API</a></li>
+          </ul>
+        </aside>
+
+        <div class="docs-content">
+          <div class="card hidden" id="docs-empty">
+            <h3>No matching documentation sections</h3>
+            <p>Clear the search box to view all MiBot and ATIC reference guides.</p>
+          </div>
+
+          <article class="card doc-section" id="architecture">
+            <h2>1. Ecosystem &amp; 3-Tier Architecture</h2>
+            <p>The platform separates trader data collection from proprietary research and execution controls:</p>
+            <ul class="check-list">
+              <li><strong>Tier 1 — Trader Edge (<code>MiBot-ATIC.exe</code>):</strong> Runs locally next to MetaTrader 5 on Windows. Read-only capture, partial-close reconciliation, PII stripping, offline SQLite queue.</li>
+              <li><strong>Tier 2 — Cloud Ingestion API (<code>run_atic_server.py</code>):</strong> FastAPI service enforcing per-device hashed <code>X-API-Key</code> auth, server-side consent checks (<code>403</code> if revoked), deduplication, and versioned Parquet snapshots.</li>
+              <li><strong>Tier 3 — Private MiBot Core:</strong> Runs market ingestion, <code>--prepare-dataset</code> closed-bar enrichment, walk-forward ML training, signals-only live paper polling, and oversight dashboards.</li>
+            </ul>
+          </article>
+
+          <article class="card doc-section" id="atic-gui">
+            <h2>2. ATIC Desktop App &amp; Privacy Guide</h2>
+            <p>The current <strong>v0.1.0</strong> Windows Desktop GUI ships 5 focused tabs (an 8-item Graphite sidebar layout is planned for v0.2):</p>
+            <ul class="check-list">
+              <li><strong>Overview &amp; Accounts:</strong> Active identity (<code>trader_id</code>, <code>agent_id</code>), pseudonymous accounts, counts, and consent summary.</li>
+              <li><strong>Collection &amp; Positions:</strong> Read-only historical MT5 import, single incremental poll, reconciled positions table, and 24-column journal CSV export.</li>
+              <li><strong>Journal &amp; Backtest Import:</strong> Imports manual CSV logs while dropping non-allowlisted PII columns and keeping backtests tagged <code>source_type="backtest"</code>.</li>
+              <li><strong>Privacy, Consent &amp; Sync:</strong> Granular opt-in scopes, Server URL + Invite Code registration (<strong>Register Device</strong>), manual sync, and one-click revocation/deletion.</li>
+              <li><strong>Diagnostics &amp; Logs:</strong> Queue depth (<code>pending</code>, <code>retry</code>, <code>acked</code>), local SQLite path, and recent application logs.</li>
+            </ul>
+
+            <h3>What Is Collected vs. Never Collected</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Category</th><th>Collected / Allowed</th><th>Never Collected / Stripped</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>Identity</td><td>Salted anonymous <code>trader_id</code>, <code>agent_id</code>, pseudonymous <code>account_id</code></td><td>Name, email, raw MT5 login number, broker password</td></tr>
+                  <tr><td>Account Info</td><td>Broker server name, currency, type (<code>demo</code>/<code>real</code>/<code>contest</code>)</td><td>Account balance, equity, margin, personal profile</td></tr>
+                  <tr><td>MT5 Deals</td><td>Tickets, symbol, side, entry/exit type, volume, price, SL/TP, commission, swap, profit, reason, magic, UTC time</td><td>MT5 trade comments, deposits, withdrawals, credits</td></tr>
+                  <tr><td>CSV Imports</td><td>Allowlisted trade &amp; mistake fields (<code>symbol</code>, <code>direction</code>, times, prices, <code>mistake_tags</code>, <code>followed_plan</code>, <code>notes</code>)</td><td>Any non-allowlisted column (<code>name</code>, <code>email</code>, <code>password</code>, <code>account_number</code>)</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="callout callout-warning">
+              <strong>Free-Text Reminder:</strong> Avoid entering personal details in <code>reason_for_entry</code> or <code>notes</code>, as allowlisted note text is preserved as written when journal sharing is explicitly enabled.
+            </div>
+
+            <h3>Granular Consent Scopes</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Scope</th><th>Default</th><th>Effect</th></tr></thead>
+                <tbody>
+                  <tr><td><code>local_collection</code></td><td>Explicit opt-in</td><td>Permits reading local MT5 history and CSVs into local SQLite.</td></tr>
+                  <tr><td><code>shared_training</code></td><td>Revoked (Off)</td><td>Permits anonymized trade records to queue and upload centrally.</td></tr>
+                  <tr><td><code>journal_sharing</code></td><td>Revoked (Off)</td><td>Includes journal mistake tags/notes when <code>shared_training</code> is also granted.</td></tr>
+                  <tr><td><code>backtest_sharing</code></td><td>Revoked (Off)</td><td>Includes CSV backtests (kept isolated from live trades) when syncing.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="card doc-section" id="atic-cli">
+            <h2>3. ATIC CLI &amp; Phase 7 Pilot Gate</h2>
+            <p>For scripted or developer workflows, ATIC exposes matching CLI commands for collection, reconciliation, invite registration, soak testing, and Section 18 readiness checks:</p>
+            <div class="code-wrap">
+              <button class="copy-btn" type="button" data-copy-target="cmd-atic-cli">Copy</button>
+              <pre class="code-block" id="cmd-atic-cli">python run_atic.py setup --server https://mibot-atic-server.onrender.com --invite-code &lt;CODE&gt; --grant-local
+python run_atic.py collect-history --days 90
+python run_atic.py export-journal --output data\journal\atic_reconciled.csv
+python run_atic.py revoke --wipe-local --remote
+python run_atic_pilot.py --soak-cycles 5 --poll-seconds 2 --verify-offline-sync --check-readiness</pre>
+            </div>
+          </article>
+
+          <article class="card doc-section" id="mibot-data">
+            <h2>4. MiBot Market Data &amp; 6-State Regime Engine</h2>
+            <p><code>collect_data.py</code> normalizes and audits OHLCV bars into canonical Parquet files while enforcing strict closed-bar alignment for higher timeframes (a <code>D1</code> candle becomes visible to <code>H1</code> bars only after the <code>D1</code> bar closes). The intelligence layer computes causal swing pivots, liquidity sweeps, Wilder ADX, and classifies each bar into one of six regimes: <code>strong_uptrend</code>, <code>strong_downtrend</code>, <code>sideways</code>, <code>high_volatility</code>, <code>low_liquidity</code>, or <code>abnormal_activity</code>.</p>
+            <div class="code-wrap">
+              <button class="copy-btn" type="button" data-copy-target="cmd-mibot-data">Copy</button>
+              <pre class="code-block" id="cmd-mibot-data">python collect_data.py --symbols EURUSD GBPUSD USDJPY --timeframes H1 H4 D1 --bars 5000
+python collect_data.py --validate-file data\raw\forex\EURUSD_H1.parquet</pre>
+            </div>
+          </article>
+
+          <article class="card doc-section" id="mibot-strategies">
+            <h2>5. Strategies, Meta-Labeling &amp; Conservative Backtesting</h2>
+            <p>Signals generated on bar <em>i</em> close fill conservatively at <strong>bar <em>i + 1</em> open</strong> with half-spread, slippage, optional commissions, and SL-first intrabar tie-breaking. Five rule archetypes (Trend, Mean Reversion, Volatility Breakout, Momentum Pullback, Liquidity Sweep) compete chronologically with an untouched 25% holdout slice, Deflated Sharpe Ratio penalties, CSCV PBO, and <code>1.0×</code>/<code>1.5×</code>/<code>2.0×</code> cost stress tests.</p>
+            <div class="code-wrap">
+              <button class="copy-btn" type="button" data-copy-target="cmd-mibot-strat">Copy</button>
+              <pre class="code-block" id="cmd-mibot-strat">python run_backtest.py --data-file data\raw\forex\EURUSD_H1.parquet --htf-file data\raw\forex\EURUSD_D1.parquet --enable-risk-gate
+python benchmark_strategies.py --timeframe H4 --output-json reports\strategy_benchmark_h4.json
+python benchmark_meta.py --timeframe H4 --pooled --output-json reports\meta_pooled_h4.json
+python run_portfolio_backtest.py --timeframe H4 --strategy h4_mixed --output-json reports\portfolio_h4_mixed.json</pre>
+            </div>
+          </article>
+
+          <article class="card doc-section" id="mibot-risk">
+            <h2>6. Behavioral Mistake Priors &amp; Independent RiskManager</h2>
+            <p><code>analyze_journal.py</code> combines manual <code>mistake_tags</code> with deterministic rule detection (<code>no_stop_loss</code>, <code>oversized_position</code>, <code>plan_violation</code>, <code>revenge_trade</code>) to calibrate <code>TraderMistakeProfile</code> risk multipliers (<code>1.0×</code>, <code>0.5×</code>, <code>0.0×</code>). <code>RiskManager</code> retains independent veto authority over every rule and AI signal—enforcing daily/weekly/drawdown caps, spread ceilings, currency exposure decomposition, and economic news blackouts.</p>
+            <div class="code-wrap">
+              <button class="copy-btn" type="button" data-copy-target="cmd-mibot-journal">Copy</button>
+              <pre class="code-block" id="cmd-mibot-journal">python analyze_journal.py --files data\journal\atic_reconciled.csv --ohlcv-file data\raw\forex\EURUSD_H1.parquet</pre>
+            </div>
+          </article>
+
+          <article class="card doc-section" id="paper-api">
+            <h2>7. Paper Runner, Oversight Dashboard &amp; Central Ingestion API</h2>
+            <p>Forward-test strategies on closed MetaQuotes-Demo bars using <code>run_live_paper.py</code>, render the zero-dependency HTML oversight dashboard with <code>build_dashboard.py</code>, and prepare central trader-grouped AI training datasets from consented ATIC snapshots.</p>
+            <div class="code-wrap">
+              <button class="copy-btn" type="button" data-copy-target="cmd-paper-api">Copy</button>
+              <pre class="code-block" id="cmd-paper-api">python run_live_paper.py --once --timeframe H4 --symbols EURUSD GBPUSD USDJPY --enable-breakout
+python build_dashboard.py --state-file data\paper\state.json --audit-log data\paper\decisions.jsonl --journal-files data\paper\paper_trades.csv
+python run_atic_server.py --export-parquet data\atic\snapshots
+python run_atic_server.py --prepare-dataset data\atic\snapshots\&lt;version&gt; --prepare-output data\processed\atic_prepared --ohlcv-dir data\raw\forex --timeframe H1</pre>
+            </div>
+            <p>Live API reference: <a href="https://mibot-atic-server.onrender.com/docs" target="_blank" rel="noopener noreferrer">Open Interactive Swagger Docs →</a></p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <img src="assets/logos/mibot-horizontal-on-dark.png" alt="MiBot — AI Trading Intelligence">
+          <p>Turning trading experience into disciplined, verifiable market intelligence.</p>
+        </div>
+        <div>
+          <h3 class="footer-heading">Portal</h3>
+          <ul class="footer-links">
+            <li><a href="index.html">Home</a></li>
+            <li><a href="download.html">Download ATIC</a></li>
+            <li><a href="https://github.com/damasuserasong/MiBot" target="_blank" rel="noopener noreferrer">GitHub Repository</a></li>
+          </ul>
+        </div>
+        <div>
+          <h3 class="footer-heading">API Endpoints</h3>
+          <ul class="footer-links">
+            <li><a href="https://mibot-atic-server.onrender.com/docs" target="_blank" rel="noopener noreferrer">Swagger Docs (/docs)</a></li>
+            <li><a href="https://mibot-atic-server.onrender.com/health" target="_blank" rel="noopener noreferrer">Health (/health)</a></li>
+            <li><a href="https://mibot-atic-server.onrender.com/v1/stats" target="_blank" rel="noopener noreferrer">Stats (/v1/stats)</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-disclaimer">
+        MiBot and ATIC are research tools. They do not provide financial advice. Trading carries a risk of loss, including loss of capital. Past or simulated performance does not guarantee future results.
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

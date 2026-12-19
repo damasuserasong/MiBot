@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Download ATIC for Windows — MiBot &amp; ATIC</title>
+  <meta name="description" content="Download the standalone read-only ATIC Desktop Collector for Windows, verify SHA-256 checksums, and register with your invite code.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="brand-tokens.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand-link" href="index.html" aria-label="MiBot Home">
+        <img class="nav-logo" src="assets/logos/mibot-horizontal-on-dark.png" alt="MiBot — AI Trading Intelligence">
+      </a>
+
+      <nav aria-label="Primary navigation">
+        <ul class="nav-links" id="primary-nav">
+          <li><a href="index.html">Products</a></li>
+          <li><a href="index.html#ecosystem">ATIC</a></li>
+          <li><a href="docs.html">Documentation</a></li>
+          <li><a href="index.html#research">Research</a></li>
+          <li><a href="download.html" aria-current="page">Download</a></li>
+        </ul>
+      </nav>
+
+      <div class="nav-actions">
+        <button class="icon-btn" id="theme-toggle" type="button" aria-label="Toggle light or dark theme">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+          </svg>
+        </button>
+        <a class="btn btn-hero-primary btn-sm" href="download.html">Download ATIC</a>
+        <button class="icon-btn menu-toggle" id="menu-toggle" type="button" aria-controls="primary-nav" aria-expanded="false" aria-label="Toggle navigation menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="hero hero-compact">
+      <div class="container">
+        <div class="eyebrow">Standalone Windows Pilot • No Python or Git Required</div>
+        <h1>Download <span class="highlight">ATIC</span> for Windows</h1>
+        <p class="hero-lead">Your trading experience, structured for AI learning. ATIC runs locally next to MetaTrader 5 with strictly read-only access and opt-in consent controls.</p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="grid-2">
+          <article class="card product-card">
+            <div class="product-banner product-banner-atic">
+              <img src="assets/logos/atic-horizontal-on-dark.png" alt="ATIC — AI Trader Intelligence Collector">
+              <span class="banner-tag">v0.1.0 • win64</span>
+            </div>
+            <div class="product-body">
+              <h3>MiBot-ATIC Standalone Collector</h3>
+              <p>Includes <code>MiBot-ATIC.exe</code>, the read-only MT5 history &amp; CSV collector, partial-close reconciler, offline SQLite queue, and user guide.</p>
+              <div class="table-wrap" style="margin: 4px 0;">
+                <table>
+                  <tbody>
+                    <tr><th>Release Asset</th><td class="mono">MiBot-ATIC-0.1.0-win64.zip</td></tr>
+                    <tr><th>Checksum File</th><td class="mono">MiBot-ATIC-0.1.0-win64.zip.sha256</td></tr>
+                    <tr><th>Operating System</th><td>Windows 10 / 11 (64-bit)</td></tr>
+                    <tr><th>Data Folder</th><td class="mono">%LOCALAPPDATA%\MiBot-ATIC\data</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="cta-row" style="margin-bottom: 0;">
+                <a class="btn btn-primary" href="https://github.com/damasuserasong/MiBot/releases/latest" target="_blank" rel="noopener noreferrer">Download Latest Release</a>
+                <a class="btn btn-secondary" href="https://github.com/damasuserasong/MiBot/releases" target="_blank" rel="noopener noreferrer">All Releases</a>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>System Requirements &amp; Safety</h3>
+            <ul class="check-list" style="margin-bottom: 16px;">
+              <li>Windows 10 or Windows 11 (x64)</li>
+              <li>MetaTrader 5 desktop terminal installed and logged in</li>
+              <li>No administrator rights required (runs per-user)</li>
+              <li>No Python, virtual environment, or Git repository needed</li>
+              <li>Strictly read-only — cannot place, modify, or close orders</li>
+            </ul>
+            <div class="callout callout-warning">
+              <strong>Windows SmartScreen Notice:</strong> Pilot builds are currently unsigned. On first launch, Windows may display <em>"Windows protected your PC"</em>. Verify the SHA-256 checksum below first, then click <strong>More info → Run anyway</strong> only if the hash matches the release file.
+            </div>
+            <div class="callout">
+              <strong>Hosting Note:</strong> The live ingestion API runs on Render Free tier and sleeps after inactivity (~30–50s wake time). Local collection and offline queuing always work without an active server connection.
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <h2>Verify Your Download (SHA-256)</h2>
+          <p>Run this PowerShell command in your Downloads folder and compare the output hash against <code>MiBot-ATIC-0.1.0-win64.zip.sha256</code> from GitHub Releases.</p>
+        </div>
+        <div class="code-wrap">
+          <button class="copy-btn" type="button" data-copy-target="cmd-sha256">Copy</button>
+          <pre class="code-block" id="cmd-sha256">Get-FileHash .\MiBot-ATIC-0.1.0-win64.zip -Algorithm SHA256
+Get-Content .\MiBot-ATIC-0.1.0-win64.zip.sha256</pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>3-Step Trader Onboarding</h2>
+          <p>You can use ATIC completely offline for your own journal analysis, or opt in to sync anonymized records with your invite code.</p>
+        </div>
+
+        <div class="grid-3">
+          <article class="card step-card">
+            <span class="step-num" aria-hidden="true">1</span>
+            <div>
+              <h3>Extract &amp; Launch</h3>
+              <p>Unzip <code>MiBot-ATIC-0.1.0-win64.zip</code> into a normal folder (e.g., <code>C:\Users\&lt;You&gt;\Apps\MiBot-ATIC</code>) and run <code>MiBot-ATIC.exe</code> alongside your open MetaTrader 5 terminal.</p>
+            </div>
+          </article>
+          <article class="card step-card">
+            <span class="step-num" aria-hidden="true">2</span>
+            <div>
+              <h3>Register with Invite Code</h3>
+              <p>Open <strong>Privacy, Consent &amp; Sync</strong>, paste the Server URL (<code>https://mibot-atic-server.onrender.com</code>) and your Invite Code, then click <strong>Register Device</strong>.</p>
+            </div>
+          </article>
+          <article class="card step-card">
+            <span class="step-num" aria-hidden="true">3</span>
+            <div>
+              <h3>Choose Permissions &amp; Collect</h3>
+              <p>Enable <strong>Local MT5 &amp; CSV Collection</strong>. Remote sharing stays <strong>revoked by default</strong> until you opt in. Collect history or export your 24-column journal CSV anytime.</p>
+            </div>
+          </article>
+        </div>
+
+        <div class="code-wrap" style="margin-top: 24px;">
+          <button class="copy-btn" type="button" data-copy-target="cmd-server-url">Copy</button>
+          <pre class="code-block" id="cmd-server-url">https://mibot-atic-server.onrender.com</pre>
+        </div>
+
+        <div class="callout callout-error">
+          <strong>Need to revoke consent or delete your data?</strong> Open <strong>Privacy, Consent &amp; Sync</strong> and click <strong>Revoke All Consents &amp; Clear Queue</strong>. This immediately stops sharing, clears queued uploads, and deletes your records from the central server when connected.
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <img src="assets/logos/mibot-horizontal-on-dark.png" alt="MiBot — AI Trading Intelligence">
+          <p>Turning trading experience into disciplined, verifiable market intelligence.</p>
+        </div>
+        <div>
+          <h3 class="footer-heading">Resources</h3>
+          <ul class="footer-links">
+            <li><a href="docs.html#atic-gui">ATIC User Guide</a></li>
+            <li><a href="docs.html#architecture">3-Tier Architecture</a></li>
+            <li><a href="https://mibot-atic-server.onrender.com/docs" target="_blank" rel="noopener noreferrer">Swagger API Docs</a></li>
+          </ul>
+        </div>
+        <div>
+          <h3 class="footer-heading">Project</h3>
+          <ul class="footer-links">
+            <li><a href="index.html">Home</a></li>
+            <li><a href="https://github.com/damasuserasong/MiBot" target="_blank" rel="noopener noreferrer">GitHub Repository</a></li>
+            <li><a href="https://github.com/damasuserasong/MiBot/releases" target="_blank" rel="noopener noreferrer">Releases</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-disclaimer">
+        MiBot and ATIC are research tools. They do not provide financial advice. Trading carries a risk of loss, including loss of capital. Past or simulated performance does not guarantee future results.
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

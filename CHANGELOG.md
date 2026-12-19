@@ -1,5 +1,17 @@
 # Change Log: AI Trading Model
 
+## 2026-12-18: MiBot & ATIC Static Web Portal (`site/`), Unified Brand Guidelines (v1.1), API Root Page & Release ZIP Packaging
+
+**Done**
+- Reconciled Brand Identity v1.0 and Brand Guidelines v0.2 into [docs/BRAND_GUIDELINES.md](docs/BRAND_GUIDELINES.md) (v1.1) and copied the unaltered supplied MiBot and ATIC logos into `site/assets/logos/`.
+- Built zero-dependency, WCAG AA static web portal (`site/brand-tokens.css`, `site/styles.css`, `site/app.js`, `site/index.html`, `site/download.html`, `site/docs.html`) featuring live Render API status checking, theme switching (light/dark), copyable PowerShell checksum/CLI blocks, searchable documentation, and GitHub Releases download flow.
+- Added a branded HTML root `/` page and read-only `GET`/`OPTIONS` `CORSMiddleware` to `src/mibot/atic_server/app.py`, plus the `mibot-portal` static site definition in `render.yaml`.
+- Added `--zip` (`build_release_zip()`) to `scripts/package_atic_windows.py` producing `MiBot-ATIC-<version>-win64.zip` + `.sha256` for GitHub Releases.
+- Added automated verification tests in `tests/test_portal_and_api_root.py`.
+
+**Next**
+- Commit & push to `main`, create the `mibot-portal` Render Static Site, and upload `dist/MiBot-ATIC-0.1.0-win64.zip` + `.sha256` to a `v0.1.0` GitHub Release.
+
 ## 2026-12-18: Deployment & Trader Onboarding Package (Invite Registration, Docker/PaaS, Inno Setup)
 
 **Done**

@@ -230,6 +230,35 @@ def build_inno_installer(
     return setup_exe
 
 
+def build_release_zip(
+    bundle_dir: Path,
+    output_dir: Path,
+    *,
+    version: str = "0.1.0",
+) -> Path:
+    """Archive a built ATIC bundle into a release-ready win64 ZIP with SHA-256 checksum."""
+    import zipfile
+
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = out_dir / f"MiBot-ATIC-{version}-win64.zip"
+    if zip_path.exists():
+        zip_path.unlink()
+
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for file_path in sorted(Path(bundle_dir).rglob("*")):
+            if file_path.is_file():
+                arcname = Path(bundle_dir).name / file_path.relative_to(bundle_dir)
+                zf.write(file_path, arcname=arcname.as_posix())
+
+    digest = _sha256_file(zip_path)
+    (out_dir / f"MiBot-ATIC-{version}-win64.zip.sha256").write_text(
+        f"{digest}  {zip_path.name}\n",
+        encoding="utf-8",
+    )
+    return zip_path
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build CLI argument parser for ATIC Windows packaging."""
     parser = argparse.ArgumentParser(
@@ -243,6 +272,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--build-installer",
         action="store_true",
         help="With --mode pyinstaller, also compile a Windows Setup.exe via Inno Setup 6.",
+    )
+    parser.add_argument(
+        "--zip",
+        action="store_true",
+        help="Also archive the packaged bundle into MiBot-ATIC-<version>-win64.zip + .sha256.",
     )
     return parser
 
@@ -260,6 +294,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.build_installer:
                 installer_path = build_inno_installer(args.output_dir, version=args.version)
                 print(f"Built Windows installer -> {installer_path}")
+        if args.zip:
+            zip_path = build_release_zip(out, args.output_dir, version=args.version)
+            print(f"Created release archive -> {zip_path}")
     except Exception as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
