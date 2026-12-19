@@ -130,6 +130,16 @@ class PortalAndApiRootTests(unittest.TestCase):
                     msg=f"Broken local reference {ref!r} in {html_name}",
                 )
 
+        download_html = (site_dir / "download.html").read_text(encoding="utf-8")
+        self.assertIn(
+            "https://github.com/damasuserasong/MiBot/releases/latest/download/MiBot-ATIC-0.1.0-win64.zip",
+            download_html,
+        )
+        self.assertIn(
+            "https://github.com/damasuserasong/MiBot/releases/latest/download/MiBot-ATIC-0.1.0-win64.zip.sha256",
+            download_html,
+        )
+
     def test_release_zip_packaging_and_sha256(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp) / "dist"
