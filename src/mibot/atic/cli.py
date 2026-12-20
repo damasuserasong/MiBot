@@ -10,10 +10,14 @@ from typing import Sequence
 
 from mibot.atic.database import ATICDatabase
 from mibot.atic.importers import import_backtest_csv, import_journal_csv
+from mibot.atic.knowledge import (
+    ingest_knowledge_file,
+    ingest_knowledge_url,
+)
 from mibot.atic.mt5_collector import ATICMT5Collector
 from mibot.atic.privacy import ATICIdentityConfig, ConsentManager, default_atic_data_dir
 from mibot.atic.reconciler import export_positions_to_journal_df
-from mibot.atic.schemas import ConsentScope, ConsentStatus
+from mibot.atic.schemas import ConsentScope, ConsentStatus, VALID_KNOWLEDGE_STATUSES
 from mibot.atic.sync import SyncClient, register_agent_with_server
 from mibot.config import MT5Credentials, load_dotenv_file
 
@@ -94,6 +98,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_rev = sub.add_parser("revoke", help="Revoke all consents, clear queue, and delete server data.")
     p_rev.add_argument("--wipe-local", action="store_true")
     p_rev.add_argument("--remote", action="store_true")
+
+    p_kurl = sub.add_parser("ingest-url", help="Ingest a public YouTube video or web article URL.")
+    p_kurl.add_argument("url", type=str)
+    p_kurl.add_argument("--no-llm", action="store_true")
+
+    p_kdoc = sub.add_parser("ingest-doc", help="Ingest a local research document (.txt, .md, .csv, .pdf).")
+    p_kdoc.add_argument("file_path", type=Path)
+    p_kdoc.add_argument("--no-llm", action="store_true")
+
+    p_klist = sub.add_parser("knowledge", help="List or review extracted knowledge insights.")
+    p_klist.add_argument("--status", type=str, default=None, choices=tuple(sorted(VALID_KNOWLEDGE_STATUSES)))
+    p_klist.add_argument("--review", type=str, default=None, help="Insight ID to update validation status.")
+    p_klist.add_argument(
+        "--set-status",
+        type=str,
+        default=None,
+        choices=tuple(sorted(VALID_KNOWLEDGE_STATUSES)),
+        help="New validation status when used with --review.",
+    )
     return parser
 
 
@@ -251,6 +274,45 @@ def main(argv: Sequence[str] | None = None) -> int:
                     agent_id=ident.agent_id,
                 ).request_remote_deletion()
             print("Revoked all ATIC consents cleanly.")
+            return 0
+
+        if args.command == "ingest-url":
+            rep = ingest_knowledge_url(db, consent, args.url, use_llm=not args.no_llm)
+            flags_str = ", ".join(rep.red_flags) if rep.red_flags else "none"
+            print(
+                f"Ingested ({rep.source_type}, {rep.extractor_mode}): '{rep.title}' | "
+                f"score={rep.credibility_score} | red_flags=[{flags_str}] | "
+                f"insights={rep.insights_inserted}/{rep.insights_extracted}, queued={rep.queued_for_sync}"
+            )
+            return 0
+
+        if args.command == "ingest-doc":
+            rep = ingest_knowledge_file(db, consent, args.file_path, use_llm=not args.no_llm)
+            flags_str = ", ".join(rep.red_flags) if rep.red_flags else "none"
+            print(
+                f"Ingested ({rep.source_type}, {rep.extractor_mode}): '{rep.title}' | "
+                f"score={rep.credibility_score} | red_flags=[{flags_str}] | "
+                f"insights={rep.insights_inserted}/{rep.insights_extracted}, queued={rep.queued_for_sync}"
+            )
+            return 0
+
+        if args.command == "knowledge":
+            if args.review:
+                if not args.set_status:
+                    raise ValueError("--set-status is required when using --review.")
+                updated = db.update_knowledge_insight_status(args.review, args.set_status)
+                if not updated:
+                    print(f"Insight not found: {args.review}")
+                    return 1
+                print(f"Updated insight {args.review} -> {args.set_status}")
+                return 0
+            rows = db.fetch_knowledge_insights(validation_status=args.status)
+            print(f"Knowledge insights ({len(rows)}):")
+            for r in rows:
+                print(
+                    f"  {r['insight_id']} [{r['validation_status']}] ({r['category']}, "
+                    f"score={r['credibility_score']}) {r['title']}"
+                )
             return 0
 
     finally:

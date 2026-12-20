@@ -3,6 +3,15 @@
 from mibot.atic.database import ATICDatabase
 from mibot.atic.gui import ATICGuiController
 from mibot.atic.importers import ImportSummary, import_backtest_csv, import_journal_csv
+from mibot.atic.knowledge import (
+    KnowledgeFetchError,
+    KnowledgeIngestionSummary,
+    audit_content_credibility,
+    extract_youtube_video_id,
+    ingest_knowledge_file,
+    ingest_knowledge_text,
+    ingest_knowledge_url,
+)
 from mibot.atic.mt5_collector import ATICMT5Collector, CollectionSummary
 from mibot.atic.pilot_gate import (
     ATICPilotReadinessReport,
@@ -27,6 +36,8 @@ from mibot.atic.schemas import (
     ConsentScope,
     ConsentStatus,
     EventType,
+    KnowledgeInsight,
+    KnowledgeSource,
     NormalizedTradeEvent,
     RawSourceEvent,
     ReconciledPosition,
@@ -55,6 +66,10 @@ __all__ = [
     "ConsentStatus",
     "EventType",
     "ImportSummary",
+    "KnowledgeFetchError",
+    "KnowledgeIngestionSummary",
+    "KnowledgeInsight",
+    "KnowledgeSource",
     "NormalizedTradeEvent",
     "OfflineSyncDrillReport",
     "PilotCheckResult",
@@ -65,13 +80,18 @@ __all__ = [
     "SourceType",
     "SyncClient",
     "SyncSummary",
+    "audit_content_credibility",
     "default_atic_data_dir",
     "derive_anonymous_trader_id",
     "derive_pseudonymous_account_id",
     "evaluate_atic_pilot_readiness",
     "export_positions_to_journal_df",
+    "extract_youtube_video_id",
     "import_backtest_csv",
     "import_journal_csv",
+    "ingest_knowledge_file",
+    "ingest_knowledge_text",
+    "ingest_knowledge_url",
     "reconcile_deals_to_positions",
     "register_agent_with_server",
     "render_pilot_report_markdown",

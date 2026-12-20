@@ -12,9 +12,12 @@ from mibot.atic.schemas import (
     AccountMetadata,
     ConsentScope,
     ConsentStatus,
+    KnowledgeInsight,
+    KnowledgeSource,
     NormalizedTradeEvent,
     RawSourceEvent,
     ReconciledPosition,
+    VALID_KNOWLEDGE_STATUSES,
 )
 
 
@@ -154,6 +157,48 @@ CREATE TABLE IF NOT EXISTS backtest_trades (
     source_type TEXT NOT NULL,
     FOREIGN KEY(backtest_id) REFERENCES backtest_runs(backtest_id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS knowledge_sources (
+    source_id TEXT PRIMARY KEY,
+    source_type TEXT NOT NULL,
+    url TEXT NOT NULL,
+    title TEXT NOT NULL,
+    author TEXT NOT NULL,
+    published_at_utc TEXT NOT NULL,
+    content_sha256 TEXT NOT NULL,
+    word_count INTEGER NOT NULL,
+    extractor_mode TEXT NOT NULL,
+    credibility_score REAL NOT NULL,
+    red_flags_json TEXT NOT NULL,
+    collected_at_utc TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_insights (
+    insight_id TEXT PRIMARY KEY,
+    source_id TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    category TEXT NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    asset_classes_json TEXT NOT NULL,
+    symbols_json TEXT NOT NULL,
+    timeframes_json TEXT NOT NULL,
+    sessions_json TEXT NOT NULL,
+    market_regimes_json TEXT NOT NULL,
+    mistake_tags_json TEXT NOT NULL,
+    entry_rules_json TEXT NOT NULL,
+    exit_risk_rules_json TEXT NOT NULL,
+    timestamp_ref TEXT NOT NULL,
+    credibility_score REAL NOT NULL,
+    red_flags_json TEXT NOT NULL,
+    validation_status TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    created_at_utc TEXT NOT NULL,
+    FOREIGN KEY(source_id) REFERENCES knowledge_sources(source_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_cat_status
+    ON knowledge_insights(category, validation_status);
 
 CREATE TABLE IF NOT EXISTS sync_queue (
     sync_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -735,8 +780,10 @@ class ATICDatabase:
         return int(cur.rowcount)
 
     def purge_local_data(self) -> None:
-        """Erase collected trading/journal/backtest/sync data while keeping consent audit trail."""
+        """Erase collected trading/journal/backtest/knowledge/sync data while keeping consent audit trail."""
         for table in (
+            "knowledge_insights",
+            "knowledge_sources",
             "backtest_trades",
             "backtest_runs",
             "trader_journals",
@@ -759,6 +806,8 @@ class ATICDatabase:
             "positions",
             "trader_journals",
             "backtest_trades",
+            "knowledge_sources",
+            "knowledge_insights",
             "consent_records",
         )
         counts: dict[str, int] = {}
@@ -797,3 +846,138 @@ class ATICDatabase:
                 counts[status] = cnt
             counts["total"] += cnt
         return counts
+
+    def upsert_knowledge_source(self, source: KnowledgeSource) -> bool:
+        """Insert or update an ingested external knowledge source; return True if newly added."""
+        existing = self._conn.execute(
+            "SELECT 1 FROM knowledge_sources WHERE source_id = ? LIMIT 1",
+            (source.source_id,),
+        ).fetchone()
+        self._conn.execute(
+            """
+            INSERT INTO knowledge_sources(
+                source_id, source_type, url, title, author, published_at_utc,
+                content_sha256, word_count, extractor_mode, credibility_score,
+                red_flags_json, collected_at_utc
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(source_id) DO UPDATE SET
+                url=excluded.url,
+                title=excluded.title,
+                author=excluded.author,
+                published_at_utc=excluded.published_at_utc,
+                content_sha256=excluded.content_sha256,
+                word_count=excluded.word_count,
+                extractor_mode=excluded.extractor_mode,
+                credibility_score=excluded.credibility_score,
+                red_flags_json=excluded.red_flags_json,
+                collected_at_utc=excluded.collected_at_utc
+            """,
+            (
+                source.source_id,
+                source.source_type.value,
+                source.url,
+                source.title,
+                source.author,
+                source.published_at_utc,
+                source.content_sha256,
+                int(source.word_count),
+                source.extractor_mode,
+                float(source.credibility_score),
+                source.red_flags_json,
+                source.collected_at_utc,
+            ),
+        )
+        self._conn.commit()
+        return existing is None
+
+    def insert_knowledge_insight(self, insight: KnowledgeInsight) -> bool:
+        """Insert a structured knowledge insight idempotently; return True if new."""
+        cur = self._conn.execute(
+            """
+            INSERT OR IGNORE INTO knowledge_insights(
+                insight_id, source_id, source_type, category, title, summary,
+                asset_classes_json, symbols_json, timeframes_json, sessions_json,
+                market_regimes_json, mistake_tags_json, entry_rules_json,
+                exit_risk_rules_json, timestamp_ref, credibility_score,
+                red_flags_json, validation_status, source_url, created_at_utc
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                insight.insight_id,
+                insight.source_id,
+                insight.source_type.value,
+                insight.category,
+                insight.title,
+                insight.summary,
+                insight.asset_classes_json,
+                insight.symbols_json,
+                insight.timeframes_json,
+                insight.sessions_json,
+                insight.market_regimes_json,
+                insight.mistake_tags_json,
+                insight.entry_rules_json,
+                insight.exit_risk_rules_json,
+                insight.timestamp_ref,
+                float(insight.credibility_score),
+                insight.red_flags_json,
+                insight.validation_status,
+                insight.source_url,
+                insight.created_at_utc,
+            ),
+        )
+        self._conn.commit()
+        return cur.rowcount > 0
+
+    def fetch_knowledge_sources(self, limit: int = 100) -> list[sqlite3.Row]:
+        """Return ingested knowledge sources ordered newest first."""
+        return self._conn.execute(
+            """
+            SELECT * FROM knowledge_sources
+            ORDER BY collected_at_utc DESC, source_id ASC
+            LIMIT ?
+            """,
+            (max(1, int(limit)),),
+        ).fetchall()
+
+    def fetch_knowledge_insights(
+        self,
+        *,
+        category: str | None = None,
+        validation_status: str | None = None,
+        limit: int = 200,
+    ) -> list[sqlite3.Row]:
+        """Return structured knowledge insights filtered optionally by category/status."""
+        clauses: list[str] = []
+        params: list[Any] = []
+        if category:
+            clauses.append("category = ?")
+            params.append(category.strip())
+        if validation_status:
+            clauses.append("validation_status = ?")
+            params.append(validation_status.strip())
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, int(limit)))
+        return self._conn.execute(
+            f"""
+            SELECT * FROM knowledge_insights
+            {where_sql}
+            ORDER BY created_at_utc DESC, insight_id ASC
+            LIMIT ?
+            """,
+            tuple(params),
+        ).fetchall()
+
+    def update_knowledge_insight_status(self, insight_id: str, validation_status: str) -> bool:
+        """Update human review/validation status for a stored knowledge insight."""
+        clean_status = validation_status.strip().lower()
+        if clean_status not in VALID_KNOWLEDGE_STATUSES:
+            raise ValueError(
+                f"Invalid validation_status {validation_status!r}. "
+                f"Expected one of {sorted(VALID_KNOWLEDGE_STATUSES)}."
+            )
+        cur = self._conn.execute(
+            "UPDATE knowledge_insights SET validation_status = ? WHERE insight_id = ?",
+            (clean_status, insight_id.strip()),
+        )
+        self._conn.commit()
+        return cur.rowcount > 0

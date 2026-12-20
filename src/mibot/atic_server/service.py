@@ -18,7 +18,17 @@ from mibot.atic_server.store import CentralIngestionStore, utc_now_iso
 
 _VALID_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{3,64}$")
 _ALLOWED_SOURCES: frozenset[str] = frozenset(
-    {"mt5_live", "mt5_history", "journal", "live", "paper", "backtest"}
+    {
+        "mt5_live",
+        "mt5_history",
+        "journal",
+        "live",
+        "paper",
+        "backtest",
+        "youtube",
+        "web_article",
+        "research_doc",
+    }
 )
 
 
@@ -304,3 +314,60 @@ class CentralIngestionService:
             encoding="utf-8",
         )
         return target_dir
+
+    def export_knowledge_corpus(self, output_path: Path) -> dict[str, Any]:
+        """Export consented knowledge_insight records into an isolated JSON research corpus."""
+        target = Path(output_path)
+        if target.suffix.lower() != ".json":
+            target = target / "knowledge_corpus.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+
+        rows = self.store.fetch_all_consented_records()
+        items: list[dict[str, Any]] = []
+        by_category: dict[str, int] = {}
+        by_source_type: dict[str, int] = {}
+        contributors: set[str] = set()
+        sources: set[str] = set()
+
+        for r in rows:
+            if str(r["record_type"]) != "knowledge_insight":
+                continue
+            payload = json.loads(str(r["payload_json"]))
+            trader_id = str(r["trader_id"])
+            src_type = str(r["source_type"])
+            cat = str(payload.get("category") or "strategy_hypothesis")
+            src_id = str(payload.get("source_id") or "")
+            contributors.add(trader_id)
+            if src_id:
+                sources.add(src_id)
+            by_category[cat] = by_category.get(cat, 0) + 1
+            by_source_type[src_type] = by_source_type.get(src_type, 0) + 1
+            items.append(
+                {
+                    "contributor_id": trader_id,
+                    "record_id": str(r["record_id"]),
+                    "source_type": src_type,
+                    "received_at_utc": str(r["received_at_utc"]),
+                    **payload,
+                }
+            )
+
+        corpus = {
+            "schema_version": "1.0",
+            "created_at_utc": utc_now_iso(),
+            "insight_count": len(items),
+            "unique_sources": len(sources),
+            "unique_contributors": len(contributors),
+            "by_category": by_category,
+            "by_source_type": by_source_type,
+            "insights": items,
+        }
+        target.write_text(json.dumps(corpus, indent=2), encoding="utf-8")
+        return {
+            "output_path": str(target),
+            "insight_count": len(items),
+            "unique_sources": len(sources),
+            "unique_contributors": len(contributors),
+            "by_category": by_category,
+            "by_source_type": by_source_type,
+        }

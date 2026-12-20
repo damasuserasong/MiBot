@@ -17,12 +17,15 @@ class AccountType(str, Enum):
 
 
 class SourceType(str, Enum):
-    """Data origin tag separating live, demo, journal, and simulated backtest records."""
+    """Data origin tag separating live, demo, journal, backtest, and external knowledge."""
 
     MT5_LIVE = "mt5_live"
     MT5_HISTORY = "mt5_history"
     JOURNAL = "journal"
     BACKTEST = "backtest"
+    YOUTUBE = "youtube"
+    WEB_ARTICLE = "web_article"
+    RESEARCH_DOC = "research_doc"
 
 
 class EventType(str, Enum):
@@ -43,6 +46,27 @@ class ConsentScope(str, Enum):
     SHARED_TRAINING = "shared_training"
     JOURNAL_SHARING = "journal_sharing"
     BACKTEST_SHARING = "backtest_sharing"
+    KNOWLEDGE_SHARING = "knowledge_sharing"
+
+
+VALID_KNOWLEDGE_CATEGORIES: frozenset[str] = frozenset(
+    {
+        "strategy_hypothesis",
+        "mistake_rule",
+        "risk_rule",
+        "market_structure",
+        "regime_rule",
+    }
+)
+
+VALID_KNOWLEDGE_STATUSES: frozenset[str] = frozenset(
+    {
+        "unverified",
+        "candidate_for_backtest",
+        "rejected_red_flag",
+        "validated_oos",
+    }
+)
 
 
 class ConsentStatus(str, Enum):
@@ -201,3 +225,47 @@ class ReconciledPosition:
     status: str
     source_type: SourceType
     updated_at_utc: str
+
+
+@dataclass(frozen=True)
+class KnowledgeSource:
+    """Metadata and credibility audit for an ingested YouTube video, article, or document."""
+
+    source_id: str
+    source_type: SourceType
+    url: str
+    title: str
+    author: str
+    published_at_utc: str
+    content_sha256: str
+    word_count: int
+    extractor_mode: str
+    credibility_score: float
+    red_flags_json: str
+    collected_at_utc: str
+
+
+@dataclass(frozen=True)
+class KnowledgeInsight:
+    """Structured, unverified hypothesis or rule extracted from external educational content."""
+
+    insight_id: str
+    source_id: str
+    source_type: SourceType
+    category: str
+    title: str
+    summary: str
+    asset_classes_json: str
+    symbols_json: str
+    timeframes_json: str
+    sessions_json: str
+    market_regimes_json: str
+    mistake_tags_json: str
+    entry_rules_json: str
+    exit_risk_rules_json: str
+    timestamp_ref: str
+    credibility_score: float
+    red_flags_json: str
+    validation_status: str
+    source_url: str
+    created_at_utc: str

@@ -244,6 +244,14 @@ def create_atic_app(
     ) -> dict[str, Any]:
         return _handle_ingest("backtest_trade", payload, agent, idempotency_key)
 
+    @app.post("/v1/knowledge/batch")
+    def ingest_knowledge(
+        payload: IngestBatchRequest,
+        agent: AuthenticatedAgent = Depends(require_agent),
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    ) -> dict[str, Any]:
+        return _handle_ingest("knowledge_insight", payload, agent, idempotency_key)
+
     @app.post("/v1/privacy/export")
     def export_data(agent: AuthenticatedAgent = Depends(require_agent)) -> dict[str, Any]:
         return service.export_trader_data(agent)
@@ -295,6 +303,12 @@ def build_server_parser() -> argparse.ArgumentParser:
         help="Optional directory to export consented records as a versioned Parquet snapshot and exit.",
     )
     parser.add_argument(
+        "--export-knowledge",
+        type=Path,
+        default=None,
+        help="Optional file/directory path to export consented knowledge insights as JSON and exit.",
+    )
+    parser.add_argument(
         "--prepare-dataset",
         type=Path,
         default=None,
@@ -337,6 +351,19 @@ def run_server(argv: Sequence[str] | None = None) -> int:
             svc = CentralIngestionService(store, admin_registration_key=admin_key)
             snap_dir = svc.export_versioned_parquet(args.export_parquet)
             print(f"Exported versioned ATIC Parquet snapshot -> {snap_dir}")
+        finally:
+            store.close()
+        return 0
+
+    if args.export_knowledge is not None:
+        store = CentralIngestionStore(args.db_path, database_url=args.database_url)
+        try:
+            svc = CentralIngestionService(store, admin_registration_key=admin_key)
+            summary = svc.export_knowledge_corpus(args.export_knowledge)
+            print(
+                f"Exported ATIC knowledge corpus: insights={summary['insight_count']}, "
+                f"sources={summary['unique_sources']} -> {summary['output_path']}"
+            )
         finally:
             store.close()
         return 0

@@ -9,10 +9,15 @@ from typing import Any, Sequence
 
 from mibot.atic.database import ATICDatabase
 from mibot.atic.importers import import_backtest_csv, import_journal_csv
+from mibot.atic.knowledge import (
+    ingest_knowledge_file,
+    ingest_knowledge_text,
+    ingest_knowledge_url,
+)
 from mibot.atic.mt5_collector import ATICMT5Collector
 from mibot.atic.privacy import ATICIdentityConfig, ConsentManager, default_atic_data_dir
 from mibot.atic.reconciler import export_positions_to_journal_df
-from mibot.atic.schemas import ConsentScope, ConsentStatus
+from mibot.atic.schemas import ConsentScope, ConsentStatus, SourceType
 from mibot.atic.sync import SyncClient, register_agent_with_server
 from mibot.config import MT5Credentials, load_dotenv_file
 
@@ -38,6 +43,11 @@ _SCOPE_LABELS: tuple[tuple[ConsentScope, str, str], ...] = (
         ConsentScope.BACKTEST_SHARING,
         "Backtest Sharing (Off by Default)",
         "Includes simulated backtest CSV imports (strictly labeled as backtest) when syncing.",
+    ),
+    (
+        ConsentScope.KNOWLEDGE_SHARING,
+        "External Knowledge Sharing (Off by Default)",
+        "Shares structured, unverified insights (never raw full transcripts) extracted from YouTube/articles/docs.",
     ),
 )
 
@@ -84,6 +94,8 @@ class ATICGuiController:
         """Return current identity, consent state, counts, positions, and logs."""
         accounts = [dict(row) for row in self.db.fetch_accounts()]
         positions = [dict(row) for row in self.db.fetch_positions()]
+        knowledge_sources = [dict(row) for row in self.db.fetch_knowledge_sources(limit=100)]
+        knowledge_insights = [dict(row) for row in self.db.fetch_knowledge_insights(limit=200)]
         recent_logs = [dict(row) for row in self.db.fetch_recent_logs(limit=100)]
         return {
             "trader_id": self.ident.trader_id,
@@ -96,6 +108,8 @@ class ATICGuiController:
             "sync_summary": self.db.fetch_sync_queue_summary(),
             "accounts": accounts,
             "positions": positions,
+            "knowledge_sources": knowledge_sources,
+            "knowledge_insights": knowledge_insights,
             "recent_logs": recent_logs,
         }
 
@@ -254,6 +268,74 @@ class ATICGuiController:
             "remote_deletion": remote_result,
         }
 
+    def ingest_knowledge_url(
+        self,
+        url: str,
+        *,
+        use_llm: bool = True,
+        http_session: Any | None = None,
+    ) -> dict[str, Any]:
+        """Fetch a public YouTube or web article URL and store structured insights locally."""
+        summary = ingest_knowledge_url(
+            self.db,
+            self.consent,
+            url,
+            use_llm=use_llm,
+            http_session=http_session,
+        )
+        return asdict(summary)
+
+    def ingest_knowledge_file(
+        self,
+        file_path: Path,
+        *,
+        use_llm: bool = True,
+        http_session: Any | None = None,
+    ) -> dict[str, Any]:
+        """Read a local research document (.txt, .md, .csv, optional .pdf) into insights."""
+        summary = ingest_knowledge_file(
+            self.db,
+            self.consent,
+            Path(file_path),
+            use_llm=use_llm,
+            http_session=http_session,
+        )
+        return asdict(summary)
+
+    def ingest_knowledge_text(
+        self,
+        text: str,
+        *,
+        title: str,
+        source_type: SourceType = SourceType.RESEARCH_DOC,
+        url: str = "",
+        use_llm: bool = True,
+        http_session: Any | None = None,
+    ) -> dict[str, Any]:
+        """Extract structured insights from pasted transcript or research note text."""
+        summary = ingest_knowledge_text(
+            self.db,
+            self.consent,
+            text,
+            title=title,
+            source_type=source_type,
+            url=url,
+            use_llm=use_llm,
+            http_session=http_session,
+        )
+        return asdict(summary)
+
+    def set_knowledge_status(self, insight_id: str, validation_status: str) -> bool:
+        """Update human review status for an extracted knowledge insight."""
+        updated = self.db.update_knowledge_insight_status(insight_id, validation_status)
+        if updated:
+            self.db.log_event(
+                "INFO",
+                "knowledge",
+                f"Updated insight {insight_id} status -> {validation_status}.",
+            )
+        return updated
+
 
 class ATICDesktopApp:
     """Tkinter desktop window providing local read-only oversight for ATIC."""
@@ -281,6 +363,7 @@ class ATICDesktopApp:
             "positions": tk.StringVar(),
             "journals": tk.StringVar(),
             "backtests": tk.StringVar(),
+            "knowledge_insights": tk.StringVar(),
             "sync_pending": tk.StringVar(),
             "consents": tk.StringVar(),
         }
@@ -290,6 +373,13 @@ class ATICDesktopApp:
         self._import_mode_var = tk.StringVar(value="journal")
         self._strategy_name_var = tk.StringVar(value="manual_backtest")
         self._timeframe_var = tk.StringVar(value="H1")
+
+        self._knowledge_url_var = tk.StringVar()
+        self._knowledge_file_var = tk.StringVar()
+        self._knowledge_title_var = tk.StringVar()
+        self._knowledge_use_llm_var = tk.BooleanVar(value=True)
+        self._knowledge_text_widget: Any = None
+        self._knowledge_tree: Any = None
 
         self._server_url_var = tk.StringVar()
         self._api_key_var = tk.StringVar()
@@ -336,18 +426,21 @@ class ATICDesktopApp:
         tab_overview = ttk.Frame(notebook, padding=10)
         tab_collection = ttk.Frame(notebook, padding=10)
         tab_import = ttk.Frame(notebook, padding=10)
+        tab_knowledge = ttk.Frame(notebook, padding=10)
         tab_privacy = ttk.Frame(notebook, padding=10)
         tab_diagnostics = ttk.Frame(notebook, padding=10)
 
         notebook.add(tab_overview, text="Overview & Accounts")
         notebook.add(tab_collection, text="Collection & Positions")
         notebook.add(tab_import, text="Journal & Backtest Import")
+        notebook.add(tab_knowledge, text="Knowledge & Research")
         notebook.add(tab_privacy, text="Privacy, Consent & Sync")
         notebook.add(tab_diagnostics, text="Diagnostics & Logs")
 
         self._build_overview_tab(tab_overview)
         self._build_collection_tab(tab_collection)
         self._build_import_tab(tab_import)
+        self._build_knowledge_tab(tab_knowledge)
         self._build_privacy_tab(tab_privacy)
         self._build_diagnostics_tab(tab_diagnostics)
 
@@ -369,7 +462,8 @@ class ATICDesktopApp:
             ("Server Target:", "server", "Consent Summary:", "consents"),
             ("Accounts:", "accounts", "Trade Deals:", "deals"),
             ("Reconciled Positions:", "positions", "Journal Rows:", "journals"),
-            ("Backtest Trades:", "backtests", "Sync Pending:", "sync_pending"),
+            ("Backtest Trades:", "backtests", "Knowledge Insights:", "knowledge_insights"),
+            ("Sync Pending:", "sync_pending", "", "server"),
         )
         for r_idx, (l1, k1, l2, k2) in enumerate(rows):
             ttk.Label(summary_frame, text=l1, font=("Segoe UI", 9, "bold")).grid(
@@ -378,12 +472,13 @@ class ATICDesktopApp:
             ttk.Label(summary_frame, textvariable=self._overview_vars[k1]).grid(
                 row=r_idx, column=1, sticky=self._tk.W, padx=(0, 24), pady=2
             )
-            ttk.Label(summary_frame, text=l2, font=("Segoe UI", 9, "bold")).grid(
-                row=r_idx, column=2, sticky=self._tk.W, padx=(0, 6), pady=2
-            )
-            ttk.Label(summary_frame, textvariable=self._overview_vars[k2]).grid(
-                row=r_idx, column=3, sticky=self._tk.W, pady=2
-            )
+            if l2:
+                ttk.Label(summary_frame, text=l2, font=("Segoe UI", 9, "bold")).grid(
+                    row=r_idx, column=2, sticky=self._tk.W, padx=(0, 6), pady=2
+                )
+                ttk.Label(summary_frame, textvariable=self._overview_vars[k2]).grid(
+                    row=r_idx, column=3, sticky=self._tk.W, pady=2
+                )
 
         acct_frame = ttk.LabelFrame(parent, text="Observed Pseudonymous Accounts", padding=8)
         acct_frame.pack(fill=self._tk.BOTH, expand=True)
@@ -490,6 +585,95 @@ class ATICDesktopApp:
         )
         form.columnconfigure(1, weight=1)
 
+    def _build_knowledge_tab(self, parent: Any) -> None:
+        tk = self._tk
+        ttk = self._ttk
+
+        ingest_frame = ttk.LabelFrame(
+            parent,
+            text="Ingest Public YouTube, Web Articles, Local Docs, or Pasted Transcripts",
+            padding=8,
+        )
+        ingest_frame.pack(fill=tk.X, pady=(0, 8))
+
+        ttk.Label(ingest_frame, text="URL (YouTube/Web):").grid(row=0, column=0, sticky=tk.W, pady=2)
+        ttk.Entry(ingest_frame, textvariable=self._knowledge_url_var, width=60).grid(
+            row=0, column=1, sticky=tk.EW, padx=6, pady=2
+        )
+        ttk.Button(ingest_frame, text="Ingest URL", command=self._on_ingest_knowledge_url).grid(
+            row=0, column=2, pady=2
+        )
+
+        ttk.Label(ingest_frame, text="Local Document:").grid(row=1, column=0, sticky=tk.W, pady=2)
+        file_row = ttk.Frame(ingest_frame)
+        file_row.grid(row=1, column=1, sticky=tk.EW, padx=6, pady=2)
+        ttk.Entry(file_row, textvariable=self._knowledge_file_var).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Button(file_row, text="Browse...", command=self._on_browse_knowledge_file).pack(side=tk.LEFT, padx=(6, 0))
+        ttk.Button(ingest_frame, text="Import Document", command=self._on_ingest_knowledge_file).grid(
+            row=1, column=2, pady=2
+        )
+
+        ttk.Label(ingest_frame, text="Note Title:").grid(row=2, column=0, sticky=tk.W, pady=2)
+        ttk.Entry(ingest_frame, textvariable=self._knowledge_title_var, width=60).grid(
+            row=2, column=1, sticky=tk.EW, padx=6, pady=2
+        )
+        ttk.Checkbutton(
+            ingest_frame,
+            text="Use Gemini LLM (if GEMINI_API_KEY set)",
+            variable=self._knowledge_use_llm_var,
+        ).grid(row=2, column=2, sticky=tk.W, pady=2)
+
+        ttk.Label(ingest_frame, text="Paste Text:").grid(row=3, column=0, sticky=tk.NW, pady=2)
+        self._knowledge_text_widget = tk.Text(ingest_frame, height=4, wrap=tk.WORD)
+        self._knowledge_text_widget.grid(row=3, column=1, sticky=tk.EW, padx=6, pady=2)
+        ttk.Button(ingest_frame, text="Extract Text", command=self._on_ingest_knowledge_text).grid(
+            row=3, column=2, sticky=tk.N, pady=2
+        )
+        ingest_frame.columnconfigure(1, weight=1)
+
+        list_frame = ttk.LabelFrame(
+            parent,
+            text="Extracted Insights (Always Unverified Until Tested Out-of-Sample)",
+            padding=8,
+        )
+        list_frame.pack(fill=tk.BOTH, expand=True)
+
+        cols = (
+            "insight_id",
+            "category",
+            "title",
+            "credibility_score",
+            "red_flags_json",
+            "validation_status",
+            "source_type",
+        )
+        self._knowledge_tree = ttk.Treeview(list_frame, columns=cols, show="headings", height=10)
+        for col, width in (
+            ("insight_id", 105),
+            ("category", 125),
+            ("title", 240),
+            ("credibility_score", 70),
+            ("red_flags_json", 160),
+            ("validation_status", 130),
+            ("source_type", 90),
+        ):
+            self._knowledge_tree.heading(col, text=col)
+            self._knowledge_tree.column(col, width=width, anchor=tk.W)
+        self._knowledge_tree.pack(fill=tk.BOTH, expand=True)
+
+        review_bar = ttk.Frame(parent)
+        review_bar.pack(fill=tk.X, pady=(6, 0))
+        ttk.Button(
+            review_bar,
+            text="Mark Candidate for Backtest",
+            command=lambda: self._on_review_knowledge("candidate_for_backtest"),
+        ).pack(side=tk.LEFT, padx=(0, 8))
+        ttk.Button(
+            review_bar,
+            text="Mark Rejected (Red Flag)",
+            command=lambda: self._on_review_knowledge("rejected_red_flag"),
+        ).pack(side=tk.LEFT)
+
     def _build_privacy_tab(self, parent: Any) -> None:
         tk = self._tk
         ttk = self._ttk
@@ -576,6 +760,7 @@ class ATICDesktopApp:
         self._overview_vars["positions"].set(str(counts.get("positions", 0)))
         self._overview_vars["journals"].set(str(counts.get("trader_journals", 0)))
         self._overview_vars["backtests"].set(str(counts.get("backtest_trades", 0)))
+        self._overview_vars["knowledge_insights"].set(str(counts.get("knowledge_insights", 0)))
         self._overview_vars["sync_pending"].set(str(counts.get("sync_pending", 0)))
         granted = [k for k, v in consents.items() if v == ConsentStatus.GRANTED.value]
         self._overview_vars["consents"].set(", ".join(granted) if granted else "none granted")
@@ -606,6 +791,19 @@ class ATICDesktopApp:
                 "realized_profit",
                 "status",
                 "open_time_utc",
+            ),
+        )
+        self._reload_tree(
+            self._knowledge_tree,
+            snap["knowledge_insights"],
+            (
+                "insight_id",
+                "category",
+                "title",
+                "credibility_score",
+                "red_flags_json",
+                "validation_status",
+                "source_type",
             ),
         )
         self._reload_tree(
@@ -692,6 +890,98 @@ class ATICDesktopApp:
             )
         except Exception as exc:
             self._messagebox.showerror("Import Error", str(exc))
+
+    def _on_browse_knowledge_file(self) -> None:
+        picked = self._filedialog.askopenfilename(
+            title="Select Research Document",
+            filetypes=[
+                ("Research docs", "*.txt *.md *.markdown *.csv *.pdf"),
+                ("All files", "*.*"),
+            ],
+        )
+        if picked:
+            self._knowledge_file_var.set(picked)
+
+    def _on_ingest_knowledge_url(self) -> None:
+        url = self._knowledge_url_var.get().strip()
+        if not url:
+            self._messagebox.showwarning("Ingest URL", "Please enter a YouTube or article URL first.")
+            return
+        try:
+            rep = self.controller.ingest_knowledge_url(
+                url,
+                use_llm=bool(self._knowledge_use_llm_var.get()),
+            )
+            self._knowledge_url_var.set("")
+            self.refresh()
+            self._status_bar_var.set(
+                f"Ingested {rep['source_type']} ({rep['extractor_mode']}): "
+                f"score={rep['credibility_score']}, insights={rep['insights_inserted']}, "
+                f"queued={rep['queued_for_sync']}"
+            )
+        except Exception as exc:
+            self._messagebox.showerror("Knowledge URL Error", str(exc))
+
+    def _on_ingest_knowledge_file(self) -> None:
+        path_str = self._knowledge_file_var.get().strip()
+        if not path_str:
+            self._messagebox.showwarning("Import Document", "Please select a document first.")
+            return
+        try:
+            rep = self.controller.ingest_knowledge_file(
+                Path(path_str),
+                use_llm=bool(self._knowledge_use_llm_var.get()),
+            )
+            self.refresh()
+            self._status_bar_var.set(
+                f"Ingested {rep['source_type']} ({rep['extractor_mode']}): "
+                f"score={rep['credibility_score']}, insights={rep['insights_inserted']}, "
+                f"queued={rep['queued_for_sync']}"
+            )
+        except Exception as exc:
+            self._messagebox.showerror("Document Import Error", str(exc))
+
+    def _on_ingest_knowledge_text(self) -> None:
+        if self._knowledge_text_widget is None:
+            return
+        raw_text = str(self._knowledge_text_widget.get("1.0", "end")).strip()
+        if not raw_text:
+            self._messagebox.showwarning("Extract Text", "Please paste transcript or note text first.")
+            return
+        title = self._knowledge_title_var.get().strip() or "Pasted Trading Research Note"
+        try:
+            rep = self.controller.ingest_knowledge_text(
+                raw_text,
+                title=title,
+                use_llm=bool(self._knowledge_use_llm_var.get()),
+            )
+            self._knowledge_text_widget.delete("1.0", "end")
+            self._knowledge_title_var.set("")
+            self.refresh()
+            self._status_bar_var.set(
+                f"Extracted ({rep['extractor_mode']}): score={rep['credibility_score']}, "
+                f"insights={rep['insights_inserted']}, queued={rep['queued_for_sync']}"
+            )
+        except Exception as exc:
+            self._messagebox.showerror("Text Extraction Error", str(exc))
+
+    def _on_review_knowledge(self, status: str) -> None:
+        if self._knowledge_tree is None:
+            return
+        sel = self._knowledge_tree.selection()
+        if not sel:
+            self._messagebox.showwarning("Review Insight", "Select an insight row first.")
+            return
+        values = self._knowledge_tree.item(sel[0], "values")
+        if not values:
+            return
+        insight_id = str(values[0])
+        try:
+            self.controller.set_knowledge_status(insight_id, status)
+            self.refresh()
+            self._status_bar_var.set(f"Marked {insight_id} as '{status}'.")
+        except Exception as exc:
+            self._messagebox.showerror("Review Error", str(exc))
 
     def _on_toggle_consent(self, scope: ConsentScope) -> None:
         desired = bool(self._consent_vars[scope].get())

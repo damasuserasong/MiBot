@@ -17,6 +17,7 @@ _ENDPOINT_BY_TYPE: dict[str, str] = {
     "trade_event": "/v1/trades/events/batch",
     "journal": "/v1/journals/batch",
     "backtest_trade": "/v1/backtests/batch",
+    "knowledge_insight": "/v1/knowledge/batch",
 }
 
 
