@@ -1,9 +1,9 @@
 ; Inno Setup 6 script for distributing the standalone read-only ATIC Desktop GUI
 ; Build the PyInstaller bundle first via:
-;   python scripts\package_atic_windows.py --mode pyinstaller --output-dir dist --version 0.1.0 --build-installer
+;   python scripts\package_atic_windows.py --mode pyinstaller --output-dir dist --version 0.2.0 --build-installer
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.2.0"
 #endif
 
 [Setup]

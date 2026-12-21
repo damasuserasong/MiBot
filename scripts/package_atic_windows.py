@@ -73,7 +73,7 @@ def _write_checksums_and_manifest(
     return sums_path, manifest_path
 
 
-def build_portable_bundle(output_dir: Path, *, version: str = "0.1.0", repo_root: Path = _ROOT) -> Path:
+def build_portable_bundle(output_dir: Path, *, version: str = "0.2.0", repo_root: Path = _ROOT) -> Path:
     """Create a reproducible portable Windows launcher bundle with SHA-256 checksums."""
     _verify_read_only_atic_source(repo_root / "src" / "mibot" / "atic")
     bundle_dir = Path(output_dir) / "MiBot-ATIC-Portable"
@@ -147,7 +147,7 @@ def build_portable_bundle(output_dir: Path, *, version: str = "0.1.0", repo_root
     return bundle_dir
 
 
-def build_pyinstaller_bundle(output_dir: Path, *, version: str = "0.1.0", repo_root: Path = _ROOT) -> Path:
+def build_pyinstaller_bundle(output_dir: Path, *, version: str = "0.2.0", repo_root: Path = _ROOT) -> Path:
     """Build a standalone Windows executable bundle via PyInstaller and write SHA-256 sums."""
     _verify_read_only_atic_source(repo_root / "src" / "mibot" / "atic")
     if importlib.util.find_spec("PyInstaller") is None:
@@ -196,7 +196,7 @@ def _find_inno_setup_compiler() -> Path | None:
 def build_inno_installer(
     output_dir: Path,
     *,
-    version: str = "0.1.0",
+    version: str = "0.2.0",
     repo_root: Path = _ROOT,
 ) -> Path:
     """Compile dist/MiBot-ATIC into a per-user Windows Setup.exe using Inno Setup 6."""
@@ -234,7 +234,7 @@ def build_release_zip(
     bundle_dir: Path,
     output_dir: Path,
     *,
-    version: str = "0.1.0",
+    version: str = "0.2.0",
 ) -> Path:
     """Archive a built ATIC bundle into a release-ready win64 ZIP with SHA-256 checksum."""
     import zipfile
@@ -267,7 +267,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--mode", choices=("portable", "pyinstaller"), default="portable")
     parser.add_argument("--output-dir", type=Path, default=Path("dist"))
-    parser.add_argument("--version", type=str, default="0.1.0")
+    parser.add_argument("--version", type=str, default="0.2.0")
     parser.add_argument(
         "--build-installer",
         action="store_true",

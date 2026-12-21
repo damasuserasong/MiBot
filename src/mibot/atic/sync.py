@@ -27,7 +27,7 @@ def register_agent_with_server(
     trader_id: str,
     agent_id: str,
     invite_code: str | None = None,
-    timeout_seconds: float = 10.0,
+    timeout_seconds: float = 90.0,
     http_session: Any | None = None,
 ) -> dict[str, Any]:
     """Register this local ATIC installation with the central server and return issued key."""
@@ -72,7 +72,7 @@ class SyncClient:
         trader_id: str,
         agent_id: str,
         batch_size: int = 200,
-        timeout_seconds: float = 10.0,
+        timeout_seconds: float = 60.0,
         max_retries: int = 2,
         backoff_base_seconds: float = 0.5,
         http_session: Any | None = None,

@@ -129,7 +129,7 @@ class ATICGuiController:
         server_url: str,
         invite_code: str = "",
         *,
-        timeout_seconds: float = 10.0,
+        timeout_seconds: float = 90.0,
         http_session: Any | None = None,
     ) -> dict[str, Any]:
         """Register this device using an invite code and persist the issued API key."""

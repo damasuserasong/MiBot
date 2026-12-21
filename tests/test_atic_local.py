@@ -319,6 +319,70 @@ class ATICLocalTests(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_auto_cleans_replay_export_and_footer_and_buy_sell(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            atic_dir = Path(tmp) / "atic"
+            atic_dir.mkdir()
+            db = ATICDatabase(atic_dir / "atic.db")
+            try:
+                consent = ConsentManager(db, "trader-test")
+                consent.grant(ConsentScope.LOCAL_COLLECTION)
+                consent.grant(ConsentScope.SHARED_TRAINING)
+                consent.grant(ConsentScope.JOURNAL_SHARING)
+                consent.grant(ConsentScope.BACKTEST_SHARING)
+
+                replay_csv = Path(tmp) / "replay_export.csv"
+                replay_csv.write_text(
+                    "\ufeffTrade ID,Symbol,Direction,Instrument,Result,Entry time,Entry price,Planned SL,Planned TP,"
+                    "Planned R:R,Planned Risk %,Volume,Exit time,Exit price,Exit reason,Hold (min),Day,Hour,"
+                    "Commission,Gross P&L,Net P&L,Balance,R-multiple,Playbook,Status,Source,Tags,Notes\n"
+                    "JT-1,ETHUSDT-binance,Long,perp,Win,2020-05-14 18:14,\"$198.715\",196.23,203.93,2.1,0.93,37.261,"
+                    "2020-05-14 19:38,203.93,TakeProfit,84,Thu,18,7.50,194.31,186.81,10186.81,2.01,,Closed,replay,,\n"
+                    "JT-2,EURUSD,Sell,fx,Loss,2020-05-15 22:54,1.0850,1.0900,1.0750,2.0,1.0,1.0,"
+                    "2020-05-16 00:11,1.0900,StopLoss,77,Fri,22,2.50,-50.00,-52.50,10134.31,-1.05,,Closed,replay,,\n"
+                    ",,,,,,,,,,,,,,,,,,,,,,,,,,,\n"
+                    "Section,Metric,Value\n"
+                    "Session info,,\n"
+                    ",Timezone,Atlantic/Reykjavik\n"
+                    ",Starting balance,10000\n",
+                    encoding="utf-8",
+                )
+
+                j_sum = import_journal_csv(db, consent, replay_csv)
+                self.assertEqual(j_sum.rows_read, 2)
+                self.assertEqual(j_sum.rows_inserted, 2)
+                self.assertEqual(j_sum.queued_for_sync, 2)
+                self.assertEqual(j_sum.rows_skipped, 5)
+
+                rows = db._conn.execute(
+                    "SELECT journal_id, symbol, direction, entry_price, profit, fees, source_type, notes "
+                    "FROM trader_journals ORDER BY journal_id"
+                ).fetchall()
+                self.assertEqual(len(rows), 2)
+                self.assertEqual(rows[0]["direction"], "long")
+                self.assertAlmostEqual(float(rows[0]["entry_price"]), 198.715, places=3)
+                self.assertAlmostEqual(float(rows[0]["profit"]), 186.81, places=2)
+                self.assertEqual(rows[0]["source_type"], "backtest")
+                self.assertIn("replay", rows[0]["notes"])
+                self.assertIn("TakeProfit", rows[0]["notes"])
+                self.assertEqual(rows[1]["direction"], "short")
+
+                raw_blob = json.dumps(
+                    [r["payload_json"] for r in db._conn.execute("SELECT payload_json FROM raw_source_events").fetchall()]
+                )
+                self.assertNotIn("10186.81", raw_blob)
+                self.assertNotIn("balance", raw_blob.lower())
+
+                bt_sum = import_backtest_csv(
+                    db, consent, replay_csv, strategy_name="replay_import", timeframe="30m"
+                )
+                self.assertEqual(bt_sum.rows_read, 2)
+                self.assertEqual(bt_sum.rows_inserted, 2)
+                self.assertEqual(bt_sum.queued_for_sync, 2)
+                self.assertEqual(bt_sum.rows_skipped, 5)
+            finally:
+                db.close()
+
 
 if __name__ == "__main__":
     unittest.main()
