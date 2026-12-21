@@ -779,6 +779,46 @@ class ATICDatabase:
         self._conn.commit()
         return int(cur.rowcount)
 
+    def requeue_existing_records(
+        self,
+        trader_id: str,
+        *,
+        include_journals: bool = True,
+        include_backtests: bool = True,
+    ) -> dict[str, int]:
+        """Re-enqueue already-imported local journal/backtest rows missing from sync_queue."""
+        queued_journals = 0
+        queued_backtests = 0
+        if include_journals:
+            rows = self._conn.execute("SELECT * FROM trader_journals").fetchall()
+            for r in rows:
+                payload = dict(r)
+                j_id = str(payload["journal_id"])
+                if self.enqueue_sync_item(
+                    record_type="journal",
+                    record_id=j_id,
+                    idempotency_key=f"{trader_id}:{j_id}",
+                    payload=payload,
+                ):
+                    queued_journals += 1
+        if include_backtests:
+            rows = self._conn.execute("SELECT * FROM backtest_trades").fetchall()
+            for r in rows:
+                payload = dict(r)
+                bt_id = str(payload["backtest_trade_id"])
+                if self.enqueue_sync_item(
+                    record_type="backtest_trade",
+                    record_id=bt_id,
+                    idempotency_key=f"{trader_id}:{bt_id}",
+                    payload=payload,
+                ):
+                    queued_backtests += 1
+        return {
+            "journals_queued": queued_journals,
+            "backtests_queued": queued_backtests,
+            "total_queued": queued_journals + queued_backtests,
+        }
+
     def purge_local_data(self) -> None:
         """Erase collected trading/journal/backtest/knowledge/sync data while keeping consent audit trail."""
         for table in (

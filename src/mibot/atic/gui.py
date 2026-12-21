@@ -150,6 +150,61 @@ class ATICGuiController:
             "gui",
             f"Registered device with central server (target={clean_url}).",
         )
+        try:
+            pushed = self.push_local_consents_to_server()
+            if pushed:
+                self.db.log_event(
+                    "INFO",
+                    "gui",
+                    f"Synchronized {pushed} pre-existing consent scope(s) to server.",
+                )
+        except Exception as exc:
+            self.db.log_event(
+                "WARNING",
+                "gui",
+                f"Device registered, but failed to sync local consents: {exc}",
+            )
+        return result
+
+    def push_local_consents_to_server(self, *, policy_version: str = "v1") -> int:
+        """Push all currently granted local consent scopes to the central server."""
+        if not self.ident.server_url or not self.ident.api_key:
+            return 0
+        client = self._build_sync_client()
+        pushed = 0
+        for scope in ConsentScope:
+            if self.consent.is_allowed(scope):
+                client.sync_consent_update(
+                    scope,
+                    ConsentStatus.GRANTED,
+                    policy_version=policy_version,
+                )
+                pushed += 1
+        return pushed
+
+    def requeue_local_records(self) -> dict[str, int]:
+        """Re-queue existing local journal/backtest records eligible under current consents."""
+        if not self.consent.is_allowed(ConsentScope.SHARED_TRAINING):
+            raise PermissionError(
+                "Grant shared_training consent before re-queuing records for sync."
+            )
+        include_journals = self.consent.is_allowed(ConsentScope.JOURNAL_SHARING)
+        include_backtests = self.consent.is_allowed(ConsentScope.BACKTEST_SHARING)
+        if not include_journals and not include_backtests:
+            raise PermissionError(
+                "Grant journal_sharing and/or backtest_sharing consent before re-queuing."
+            )
+        result = self.db.requeue_existing_records(
+            self.ident.trader_id,
+            include_journals=include_journals,
+            include_backtests=include_backtests,
+        )
+        self.db.log_event(
+            "INFO",
+            "gui",
+            f"Re-queued local records: journals={result['journals_queued']}, "
+            f"backtests={result['backtests_queued']}.",
+        )
         return result
 
     def set_consent(
@@ -245,8 +300,9 @@ class ATICGuiController:
         return {"rows": int(len(df)), "output": str(out)}
 
     def sync_now(self) -> dict[str, Any]:
-        """Send an installation heartbeat and drain pending batches to the server."""
+        """Sync granted local consents, send heartbeat, and drain pending batches to server."""
         client = self._build_sync_client()
+        self.push_local_consents_to_server()
         client.send_heartbeat()
         summary = client.sync_pending()
         return asdict(summary)
@@ -715,7 +771,12 @@ class ATICDesktopApp:
         ttk.Button(sync_btns, text="Save Server Config", command=self._on_save_server).pack(
             side=tk.LEFT, padx=(0, 8)
         )
-        ttk.Button(sync_btns, text="Sync Pending Now", command=self._on_sync_now).pack(side=tk.LEFT)
+        ttk.Button(sync_btns, text="Sync Pending Now", command=self._on_sync_now).pack(
+            side=tk.LEFT, padx=(0, 8)
+        )
+        ttk.Button(sync_btns, text="Re-queue Local Records", command=self._on_requeue_local).pack(
+            side=tk.LEFT
+        )
         sync_frame.columnconfigure(1, weight=1)
 
         danger_frame = ttk.LabelFrame(parent, text="Revocation & Deletion", padding=10)
@@ -1038,8 +1099,21 @@ class ATICDesktopApp:
                 f"Sync finished: acked={rep['records_acked']}, dupes={rep['duplicates_on_server']}, "
                 f"failed={rep['records_failed']}"
             )
+            if rep["records_failed"] > 0 and rep.get("last_error"):
+                self._messagebox.showerror("Sync Error", str(rep["last_error"]))
         except Exception as exc:
             self._messagebox.showerror("Sync Error", str(exc))
+
+    def _on_requeue_local(self) -> None:
+        try:
+            res = self.controller.requeue_local_records()
+            self.refresh()
+            self._status_bar_var.set(
+                f"Re-queued {res['total_queued']} record(s) "
+                f"(journals={res['journals_queued']}, backtests={res['backtests_queued']})."
+            )
+        except Exception as exc:
+            self._messagebox.showerror("Re-queue Error", str(exc))
 
     def _on_revoke_all(self) -> None:
         if not self._messagebox.askyesno(
